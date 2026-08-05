@@ -11,7 +11,7 @@
 * **Authors:** Jort Vincenti*, Karim Abdel Sadek*, Joan Velja*, Matteo Nulli*, Metod Jazbec
 * **Affiliations:** University of Amsterdam | UvA-Bosch Delta Lab | KASL
 * **📖 快捷阅读与资源入口：**
-  * 🌐 **[点击在线体验交互式双语网页 (Live Website)](https://dddmuc.github.io/Bilingual-papers-i-read/Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs/)** 👈 *推荐直接在线阅读*
-  * 📄 [查看中文排版 PDF](./早退大语言模型中的动态词表剪枝.pdf)
-  * 📄 [查看英文原版 PDF](./Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs.pdf)
+  * 🌐 **[点击查看双语网页 (Live Website)](https://dddmuc.github.io/Bilingual-papers-i-read/Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs/)** 👈 
+  * 📄 [查看中文排版 PDF](./Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs/早退大语言模型中的动态词表剪枝.pdf)
+  * 📄 [查看英文原版 arXiv PDF](https://arxiv.org/pdf/2410.18952)
   * 💻 [官方 GitHub 开源代码库](https://github.com/MatteoNulli/Vocabulary_pruning/tree/main)
