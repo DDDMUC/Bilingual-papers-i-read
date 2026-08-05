@@ -1,6 +1,8 @@
 # 📚 Bilingual Papers I Read
 
-> 个人论文**翻译库**。支持交互式网页查看、中英切换、高清公式渲染，部分论文支持双语图表。
+> 个人论文**翻译库**。支持交互式网页查看、中英切换、高清公式渲染。部分论文支持双语图表。
+
+🌐 **[进入主页](https://dddmuc.github.io/Bilingual-papers-i-read/)**
 
 ---
 
