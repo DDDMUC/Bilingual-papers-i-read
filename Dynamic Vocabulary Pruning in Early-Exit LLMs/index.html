@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="mode-both">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>早退大语言模型中的动态词表剪枝 | Dynamic Vocabulary Pruning in Early-Exit LLMs</title>
+    
+    <!-- KaTeX 数学公式渲染 CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});"></script>
+
+    <style>
+        :root {
+            --primary: #0f172a;        /* 极深藏青 */
+            --accent: #2563eb;         /* 皇家蓝 */
+            --accent-hover: #1d4ed8;
+            --bg-body: #f8fafc;        /* 冷灰背景 */
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-sub: #475569;
+            --text-muted: #94a3b8;
+            --border-color: #e2e8f0;
+            --sidebar-width: 280px;    /* 左右侧边栏绝对对称宽度 */
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        /* 平滑滚动跳转 */
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            color: var(--text-main);
+            background-color: var(--bg-body);
+            line-height: 1.8;
+            font-size: 1.05rem;
+            min-height: 100vh;
+        }
+
+        /* ------------------- 布局控制 ------------------- */
+        
+        .sidebar-dock {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            width: var(--sidebar-width);
+            background: var(--bg-card);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            padding: 32px 20px;
+            overflow-y: auto;
+        }
+
+        .sidebar-left { left: 0; border-right: 1px solid var(--border-color); text-align: center; }
+        .sidebar-right { right: 0; border-left: 1px solid var(--border-color); text-align: center; }
+
+        .main-content {
+            width: calc(100% - (var(--sidebar-width) * 2) - 80px);
+            max-width: 980px;
+            margin: 36px auto 60px auto; /* 绝对居中 */
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 56px 64px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+        }
+
+        /* ------------------- 侧边栏与 SVG 图标 ------------------- */
+        
+        .sidebar-header {
+            font-size: 0.95rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .sidebar-header svg { width: 18px; height: 18px; stroke: var(--text-muted); }
+
+        .toc-list { list-style: none; display: flex; flex-direction: column; gap: 6px; text-align: center; }
+
+        .toc-list a {
+            display: block;
+            padding: 10px 14px;
+            color: var(--text-sub);
+            text-decoration: none;
+            font-size: 0.95rem;
+            font-weight: 500;
+            border-radius: 8px;
+            transition: all 0.15s ease;
+        }
+
+        .toc-list a:hover { color: var(--accent); background: #eff6ff; font-weight: 600; }
+
+        .lang-control-panel { display: flex; flex-direction: column; gap: 10px; }
+
+        .lang-btn {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 11px 16px;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            background: #f8fafc;
+            color: var(--text-sub);
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            width: 100%;
+        }
+
+        .lang-btn:hover { background: #f1f5f9; border-color: #cbd5e1; color: var(--primary); }
+
+        .lang-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+            border-color: var(--primary);
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+        }
+
+        /* ------------------- 引用与脚注样式 ------------------- */
+        
+        .cite-link {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 600;
+            padding: 0 3px;
+            border-radius: 3px;
+            transition: background-color 0.2s;
+        }
+        .cite-link:hover { background-color: #dbeafe; text-decoration: underline; }
+
+        /* 脚注上标 */
+        .footnote-ref {
+            font-size: 0.78em;
+            vertical-align: super;
+            line-height: 0;
+            margin-left: 2px;
+        }
+        .footnote-ref a {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 700;
+        }
+        .footnote-ref a:hover { text-decoration: underline; }
+
+        /* 章节末尾脚注面板 */
+        .footnotes-card {
+            margin-top: 24px;
+            padding-top: 14px;
+            border-top: 1px dashed var(--border-color);
+            font-size: 0.88rem;
+            color: var(--text-sub);
+        }
+        .footnotes-card ol { padding-left: 20px; }
+        .footnotes-card li { margin-bottom: 8px; }
+
+        /* 头部作者脚注 */
+        .author-footnote {
+            margin-top: 14px;
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            border-top: 1px dotted var(--border-color);
+            padding-top: 10px;
+        }
+
+        .paper-header {
+            text-align: center;
+            margin-bottom: 40px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 32px;
+        }
+
+        .title-en { font-size: 2.2rem; font-weight: 800; color: var(--primary); line-height: 1.25; margin-bottom: 12px; }
+        .title-zh { font-size: 1.65rem; font-weight: 700; color: var(--accent); margin-bottom: 20px; }
+        
+        .author-list { font-size: 0.95rem; color: var(--text-sub); margin-bottom: 12px; }
+        .badge-venue {
+            display: inline-block;
+            background: #f1f5f9;
+            color: var(--text-sub);
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 4px 16px;
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+            margin-top: 8px;
+        }
+
+        /* 摘要框 */
+        .abstract-card {
+            background-color: #f8fafc;
+            border-left: 4px solid var(--primary);
+            padding: 24px 30px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 40px;
+        }
+
+        .abstract-title { font-size: 1.1rem; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+
+        /* 双语段落显示机制 */
+        .para-block { margin-bottom: 22px; }
+        
+        body.mode-zh .p-en { display: none !important; }
+        body.mode-en .p-zh { display: none !important; }
+
+        body.mode-both .p-en {
+            color: #64748b;
+            font-size: 0.98em;
+            margin-bottom: 6px;
+        }
+        
+        body.mode-both .p-zh {
+            color: var(--primary);
+            font-weight: 500;
+            margin-bottom: 22px;
+        }
+
+        /* 章节标题 */
+        h2 {
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: var(--primary);
+            margin: 42px 0 20px 0;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #f1f5f9;
+        }
+
+        h3 { font-size: 1.15rem; font-weight: 600; color: #1e293b; margin: 24px 0 12px 0; }
+
+        /* 图表卡片 */
+        .figure-card {
+            margin: 36px 0;
+            text-align: center;
+            background: #ffffff;
+            border: 1px solid var(--border-color);
+            padding: 24px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+        }
+
+        .figure-card img { max-width: 100%; height: auto; border-radius: 6px; }
+
+        .img-swap-btn {
+            margin-top: 14px;
+            background: #f8fafc;
+            border: 1px solid var(--border-color);
+            padding: 7px 18px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-sub);
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .img-swap-btn:hover { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+
+        figcaption { font-size: 0.9rem; color: var(--text-sub); margin-top: 16px; text-align: justify; line-height: 1.6; }
+
+        /* 表格样式 */
+        .table-wrapper {
+            overflow-x: auto;
+            margin: 30px 0;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.92rem; text-align: center; }
+        th, td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
+        th { background-color: #f8fafc; font-weight: 700; color: #334155; }
+
+        /* 参考文献列表 */
+        .ref-list { list-style: none; padding: 0; margin-top: 20px; }
+        .ref-item {
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            font-size: 0.92rem;
+            line-height: 1.6;
+            color: var(--text-sub);
+            border-bottom: 1px dotted var(--border-color);
+        }
+        .ref-item a { color: var(--accent); text-decoration: none; word-break: break-all; }
+        .ref-item a:hover { text-decoration: underline; }
+
+        /* 响应式适配 */
+        @media (max-width: 1300px) {
+            .sidebar-dock { position: static; width: 100%; height: auto; border: none; border-bottom: 1px solid var(--border-color); }
+            .main-content { width: 100%; margin: 20px auto; padding: 30px 20px; }
+        }
+    </style>
+</head>
+<body class="mode-both">
+
+    <!-- 左侧栏：贴极左边，目录居中 (Left Sidebar) -->
+    <aside class="sidebar-dock sidebar-left">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+            </svg>
+            <span>目录导航</span>
+        </div>
+        <nav>
+            <ul class="toc-list">
+                <li><a href="#abstract">摘要 / Abstract</a></li>
+                <li><a href="#sec-1">1. 引言 / Introduction</a></li>
+                <li><a href="#sec-2">2. 预备知识 / Preliminaries</a></li>
+                <li><a href="#sec-3">3. 动态词表剪枝 / DVP</a></li>
+                <li><a href="#sec-4">4. 实验 / Experiments</a></li>
+                <li><a href="#sec-5">5. 结论与未来工作</a></li>
+                <li><a href="#references">参考文献 / References</a></li>
+                <li><a href="#appendix">附录 / Appendix</a></li>
+            </ul>
+        </nav>
+    </aside>
+
+    <!-- 右侧栏：贴极右边，语言控制台居中 (Right Sidebar) -->
+    <aside class="sidebar-dock sidebar-right">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 8 6 6M4 14l6-6 2 2M2 5h12M7 2v3M22 22l-5-10-5 10M14 18h6" />
+            </svg>
+            <span>语言控制</span>
+        </div>
+        <div class="lang-control-panel">
+            <button class="lang-btn" onclick="setMode('zh', this)">中文模式</button>
+            <button class="lang-btn" onclick="setMode('en', this)">English Mode</button>
+            <button class="lang-btn active" onclick="setMode('both', this)">中英对照模式</button>
+        </div>
+    </aside>
+
+    <!-- 中间正文主体：100% 绝对水平居中 (Centered Main Article) -->
+    <main class="main-content">
+        
+        <header class="paper-header">
+            <h1 class="title-en">Dynamic Vocabulary Pruning in Early-Exit LLMs</h1>
+            <h1 class="title-zh">早退大语言模型中的动态词表剪枝</h1>
+            <div class="author-list">
+                Jort Vincenti<sup>1,*</sup>, Karim Abdel Sadek<sup>1,3,*</sup>, Joan Velja<sup>1,*</sup>, Matteo Nulli<sup>1,*</sup>, Metod Jazbec<sup>1,2</sup>
+                <br><em>$^1$University of Amsterdam \quad $^2$UvA-Bosch Delta Lab \quad $^3$Krueger AI Safety Lab (KASL)</em>
+            </div>
+            
+            <!-- 【补全：作者脚注 1】 -->
+            <div class="author-footnote">
+                <p class="p-en">*Equal contributions. Corresponding author: &lt;m.jazbec@uva.nl&gt;</p>
+                <p class="p-zh">*同等贡献（共同第一作者）。通讯作者：&lt;m.jazbec@uva.nl&gt;</p>
+            </div>
+
+            <br>
+            <span class="badge-venue">NeurIPS 2024</span>
+        </header>
+
+        <!-- 摘要 -->
+        <section id="abstract" class="abstract-card">
+            <div class="abstract-title">摘要 / Abstract</div>
+            <div class="para-block">
+                <p class="p-en">Increasing the size of large language models (LLMs) has been shown to lead to better performance. However, this comes at the cost of slower and more expensive inference. Early-exiting is a promising approach for improving the efficiency of LLM inference by enabling next token prediction at intermediate layers. Yet, the large vocabulary size in modern LLMs makes the confidence estimation required for exit decisions computationally expensive, diminishing the efficiency gains. To address this, we propose dynamically pruning the vocabulary at test time for each token. Specifically, the vocabulary is pruned at one of the initial layers, and the smaller vocabulary is then used throughout the rest of the forward pass. Our experiments demonstrate that such post-hoc dynamic vocabulary pruning improves the efficiency of confidence estimation in early-exit LLMs while maintaining competitive performance.</p>
+                <p class="p-zh">事实证明，增加大语言模型的尺寸可以带来更好的性能。然而，这是以更慢且更昂贵的推理为代价的。早退（Early-exiting）是一种极具前景的方法，它通过允许在中间层预测下一个 token 来提高 LLM 的推理效率。但是，现代 LLM 庞大的词表规模使得早退决策所需的置信度估计在计算上十分昂贵，从而削弱了效率提升。为了解决该问题，我们提出在测试时（推理阶段）为每个 token 动态地剪枝词表。具体而言，词表在某个初始层被剪枝，随后较小的词表被用于前向传播的剩余部分。我们的实验表明，这种事后（post-hoc）动态词表剪枝在保持具备竞争力的性能的同时，提高了早退 LLM 中置信度估计的效率。</p>
+            </div>
+        </section>
+
+        <!-- 1. 引言 -->
+        <section id="sec-1">
+            <h2>1. 引言 / Introduction</h2>
+            <div class="para-block">
+                <p class="p-en">Large language models (LLMs) are increasingly being adopted due to their impressive performance and their few-shot ability to adapt to new tasks <a href="#ref-3" class="cite-link">[3]</a>. However, their growing size results in slow and costly inference. This is particularly limiting in environments with constrained resources or low-latency requirements (e.g., on-device). The push for more efficient LLM implementations is further motivated by growing concerns over their carbon footprint <a href="#ref-10" class="cite-link">[10]</a>. As a result, making LLMs more efficient at test time has recently received a lot of attention <a href="#ref-2" class="cite-link">[2]</a>, <a href="#ref-21" class="cite-link">[21]</a>, <a href="#ref-20" class="cite-link">[20]</a>, <a href="#ref-9" class="cite-link">[9]</a>. One promising paradigm for more efficient inference is early-exiting <a href="#ref-16" class="cite-link">[16]</a>. In this case, the forward pass is accelerated by enabling the model to yield a prediction (token) at intermediate layers, rather than passing through all the layers as is traditionally done.</p>
+                <p class="p-zh">由于大语言模型（LLM）令人印象深刻的性能和对新任务的小样本（few-shot）适应能力，其被采用率正日益增长 <a href="#ref-3" class="cite-link">[3]</a>。然而，它们不断增长的尺寸导致推理缓慢且昂贵。这在资源受限或有低延迟要求的环境（例如端侧设备）中尤为受限。对碳足迹日益增长的担忧，进一步促使人们寻求高效的 LLM 实现方式 <a href="#ref-10" class="cite-link">[10]</a>。因此，在测试阶段提高 LLM 的效率最近备受关注 <a href="#ref-2" class="cite-link">[2]</a>, <a href="#ref-21" class="cite-link">[21]</a>, <a href="#ref-20" class="cite-link">[20]</a>, <a href="#ref-9" class="cite-link">[9]</a>。早退（early-exiting）<a href="#ref-16" class="cite-link">[16]</a> 是一种极具前景的高效推理范式。在使用该范式的情况下，前向传播可通过让模型在中间层输出预测（token）来实现加速，而无需像传统范式那样走完所有层才进行预测。</p>
+            </div>
+            <div class="para-block">
+                <p class="p-en">A key component of early-exit models is the confidence score, computed at every candidate exit, which determines whether the current prediction is of sufficient quality to terminate the forward pass and return the prediction. While various confidence measures have been proposed, most are derived from the predictive distribution at the given exit (e.g., maximum softmax probability). However, this poses a problem when applying early-exiting to LLMs <a href="#ref-4" class="cite-link">[4]</a>, <a href="#ref-14" class="cite-link">[14]</a>, <a href="#ref-1" class="cite-link">[1]</a>, <a href="#ref-17" class="cite-link">[17]</a>, where obtaining the predictive distribution requires mapping the current hidden representation to the vector of logits over all possible tokens. Given the large vocabulary sizes used in modern LLMs ($\approx30\text{K}\text{--}256\text{K}$) <a href="#ref-19" class="cite-link">[19]</a>, <a href="#ref-15" class="cite-link">[15]</a>, such confidence estimation introduces significant computational overhead. This is one of the main reasons behind the previously observed paradox, where early-exiting in LLMs resulted in less efficient inference compared to standard, non-accelerated models (both in terms of FLOPs <a href="#ref-14" class="cite-link">[14]</a> and latency <a href="#ref-1" class="cite-link">[1]</a>), thereby defeating its original purpose.</p>
+                <p class="p-zh">早退模型的一个关键组件是在每个候选出口计算的置信度得分（confidence score），它决定了当前预测的质量是否足以终止前向传播并返回该预测。尽管人们已针对置信度提出了各种度量方法，但大多是从给定出口的预测概率分布中衍生出来的（例如最大 softmax 概率）。然而，当将早退应用到 LLM 时 <a href="#ref-4" class="cite-link">[4]</a>, <a href="#ref-14" class="cite-link">[14]</a>, <a href="#ref-1" class="cite-link">[1]</a>, <a href="#ref-17" class="cite-link">[17]</a>，这些方法引发了一个问题：获取预测分布需将当前隐藏表示映射到所有可能 token 的 logit 向量上。考虑到现代 LLM 所用词表的巨大尺寸（$\approx30\text{K}\text{--}256\text{K}$）<a href="#ref-19" class="cite-link">[19]</a>, <a href="#ref-15" class="cite-link">[15]</a>，这种置信度估计会引入显著的计算开销。这一开销是早些研究观察到“悖论”的主要原因之一：应用了早退机制的 LLM，与未经加速的标准模型相比，推理效率更低（无论是在 FLOPs 浮点运算量 <a href="#ref-14" class="cite-link">[14]</a> 还是延迟 <a href="#ref-1" class="cite-link">[1]</a> 方面），从而违背了该机制的初衷。</p>
+            </div>
+            <div class="para-block">
+                <p class="p-en">In this work, we improve the efficiency of confidence estimation in early-exit LLMs. Specifically, we propose to map the hidden representation of the model to the full vocabulary only at the first couple of initial candidate exits, and use the resulting predictive distribution to identify the top $K$ most likely tokens. We then prune the weight matrix based on the most likely tokens found and use the pruned weights at all subsequent candidate exits (<a href="#fig-1" class="cite-link">Figure 1</a>). Our design is motivated by the empirical observation that the token predicted at the final layer is among the top tokens already in the early layers of the forward pass (<a href="#fig-2" class="cite-link">Figure 2</a>). In our experiments, we demonstrate that dynamic vocabulary pruning improves the FLOPs and time efficiency of confidence estimation in early-exit LLMs while preserving competitive performance. Importantly, our design is lightweight, as it is entirely post-hoc and requires no finetuning or the introduction of new model parameters.</p>
+                <p class="p-zh">在本文中，我们提升了早退 LLM 的置信度估计效率。具体而言，我们提出仅在前几个隐藏层的候选出口将模型的隐藏表示映射到全词表，并利用生成的预测分布来识别前 $K$ 个最可能的 token。然后，我们根据找到的最可能的 token 来剪枝权重矩阵，并在后续所有候选出口处使用剪枝后的权重（<a href="#fig-1" class="cite-link">图 1</a>）。我们的设计灵感源于一个经验观察：最后一层预测出的 token，在前向传播的前几层就已位于概率靠前的 token 之列（<a href="#fig-2" class="cite-link">图 2</a>）。在实验中，我们证明了动态词表剪枝在保留具备竞争力的性能的同时，改善了早退 LLM 中置信度估计的 FLOPs 和时间效率。重要的是，我们的设计非常轻量，因为它是完全事后（post-hoc）的，无需微调或引入新的模型参数。</p>
+            </div>
+        </section>
+
+        <!-- 2. 预备知识 -->
+        <section id="sec-2">
+            <h2>2. 预备知识 / Preliminaries</h2>
+            <div class="para-block">
+                <p class="p-en">Let $\mathcal{Y}$ denote the vocabulary (or token) space, with size $|\mathcal{Y}| = d_{\text{vocab}}$. Further, for $x_i \in \mathcal{Y}$, let $(x_1, \ldots, x_t)$ represent the input sequence, comprising both the tokens in the prompt and those generated upon time $t$ by the model.</p>
+                <p class="p-zh">令 $\mathcal{Y}$ 表示词表（或 token）空间，大小为 $|\mathcal{Y}| = d_{\text{vocab}}$。此外，对于 $x_i \in \mathcal{Y}$，令 $(x_1, \ldots, x_t)$ 表示输入序列，它既包含提示词（prompt）中的 token，也包含模型截至时间 $t$ 所生成的 token。</p>
+            </div>
+
+            <h3>LLM 的自回归解码 / Autoregressive Decoding in LLMs</h3>
+            <div class="para-block">
+                <p class="p-en">To predict the next token in the sequence, most modern language models employ the transformer architecture <a href="#ref-18" class="cite-link">[18]</a>. In a transformer model, the input sequence is passed through $L$ layers, each consisting of a multi-head attention and a feed-forward block, yielding a sequence of hidden representations $\{ \mathbf{h}_t^{\ell}\}_{\ell=1}^L, \mathbf{h}_t^{\ell} \in \mathbb{R}^{d_{\text{model}}}$. After processing through all layers, the final next token distribution is obtained via: $$p(x_{t+1} | \mathbf{h}_t^L) = \text{softmax}(\mathbf{W} \mathbf{h}_t^L)$$ $\mathbf{W} \in \mathbb{R}^{d_{\text{vocab}} \times d_{\text{model}}}$ is a weight matrix, also referred to as the unembedding matrix, that projects the final hidden state $\mathbf{h}^L_t$ back to the token space $\mathcal{Y}$. The newly predicted token $x_{t+1}$ is then added to the input sequence, and the (autoregressive) generation process is repeated until termination.</p>
+                <p class="p-zh">为了预测序列里的下一个 token，大多数现代语言模型都采用 Transformer 架构 <a href="#ref-18" class="cite-link">[18]</a>。在 Transformer 模型中，输入序列会穿过 $L$ 个层，每一层都由一个多头注意力块（multi-head attention）和一个前馈网络块（feed-forward block）组成，从而生成一系列隐藏表示 $\{ \mathbf{h}_t^{\ell}\}_{\ell=1}^L, \mathbf{h}_t^{\ell} \in \mathbb{R}^{d_{\text{model}}}$。在穿过所有层并被处理后，最终的下一个 token 概率分布通过如下公式计算得出：$$p(x_{t+1} | \mathbf{h}_t^L) = \text{softmax}(\mathbf{W} \mathbf{h}_t^L)$$ $\mathbf{W} \in \mathbb{R}^{d_{\text{vocab}} \times d_{\text{model}}}$ 是一个权重矩阵（也称为解嵌入矩阵 / unembedding 矩阵），它将最终的隐藏状态 $\mathbf{h}^L_t$ 重新映射回 token 空间 $\mathcal{Y}$。随后，新预测出的 token $x_{t+1}$ 会被追加到输入序列中，并重复该（自回归）生成过程，直至终止。</p>
+            </div>
+
+            <h3>LLM 的早退机制 / Early-Exiting in LLMs</h3>
+            <div class="para-block">
+                <p class="p-en">Observe how decoding in LLMs, as introduced above, requires passing through all $L$ layers for every token in the generated sequence, resulting in a slow inference process. To mitigate this, early-exiting (EE) mechanisms have been proposed <a href="#ref-4" class="cite-link">[4]</a>, <a href="#ref-14" class="cite-link">[14]</a>, allowing the model to predict tokens at intermediate layers if sufficiently confident. Specifically, for each layer $\ell$, a confidence score $c_t^\ell \in [0,1]$ and an exiting threshold $\lambda_t^\ell \in [0,1]$ are defined. The early prediction is returned as soon as the confidence at the current layer exceeds the threshold:</p>
+                <p class="p-zh">请注意，上述的 LLM 解码过程要求生成的每一个 token 都必须穿过全部 $L$ 个层，导致推理过程缓慢。为了缓解这一问题，人们提出了早退（Early-Exiting, EE）机制 <a href="#ref-4" class="cite-link">[4]</a>, <a href="#ref-14" class="cite-link">[14]</a>，允许模型在具有足够置信度时直接在中间层预测 token。具体而言，对每个层 $\ell$，都定义了一个置信度得分 $c_t^\ell \in [0,1]$ 和一个退出阈值 $\lambda_t^\ell \in [0,1]$。一旦当前层的置信度超过阈值，就会立即返回提前预测的结果：</p>
+            </div>
+
+            <!-- 【补全：公式 1 / Equation 1】 -->
+            <div class="para-block">
+                <p class="p-en">$$x_{t+1} := \begin{cases}
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^1\right) & \text{if } c_t^1 \geq \lambda_t^1, \\
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^2\right) & \text{if } c_t^2 \geq \lambda_t^2, \\
+                \vdots & \vdots \\
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^L\right) & \text{otherwise}.
+                \end{cases}$$</p>
+                <p class="p-zh">$$x_{t+1} := \begin{cases}
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^1\right) & \text{若 } c_t^1 \geq \lambda_t^1, \\
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^2\right) & \text{若 } c_t^2 \geq \lambda_t^2, \\
+                \vdots & \vdots \\
+                \arg\max p\left(x_{t+1} | \mathbf{h}_t^L\right) & \text{否则}.
+                \end{cases}$$</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Note that it is common to reuse the final weight matrix $\mathbf{W}$ at earlier exits <a href="#ref-14" class="cite-link">[14]</a>, <a href="#ref-5" class="cite-link">[5]</a>, i.e., $p(x_{t+1} | \mathbf{h}_t^\ell) = \text{softmax}(\mathbf{W} \mathbf{h}_t^\ell), \forall \ell = 1,\ldots, L$, which avoids instantiating a separate unembedding matrix at each exit and prevents introducing a significant number of additional model parameters. Moreover, for simplicity, it is common to assume a fixed and shared threshold $\lambda$ across all exits and tokens <a href="#ref-8" class="cite-link">[8]</a>.</p>
+                <p class="p-zh">需要注意的是，在较早的出口处复用最末尾的权重矩阵 $\mathbf{W}$ 是很常见的做法 <a href="#ref-14" class="cite-link">[14]</a>, <a href="#ref-5" class="cite-link">[5]</a>，即对所有 $\ell = 1, \ldots, L$，均有 $p(x_{t+1} | \mathbf{h}_t^\ell) = \text{softmax}(\mathbf{W} \mathbf{h}_t^\ell)$；这避免了在每个出口都实例化一个单独的解嵌入矩阵，从而防止引入大量额外的模型参数。此外，为了简便起见，通常假设对所有出口和所有 token 都使用一个固定且共享的阈值 $\lambda$ <a href="#ref-8" class="cite-link">[8]</a>。</p>
+            </div>
+        </section>
+
+        <!-- 3. 动态词表剪枝 -->
+        <section id="sec-3">
+            <h2>3. 动态词表剪枝 / Dynamic Vocabulary Pruning</h2>
+            <div class="para-block">
+                <p class="p-en">As introduced in Section 2, a confidence measure is necessary to determine whether the model's current prediction is of sufficient quality to terminate the forward pass and return an early prediction. Most commonly, the so-called softmax based measures are used, e.g. the maximum softmax probability $c_t^{\ell} = \max p(x_{t+1} | \mathbf{h}_t^{\ell})$. However, this requires computations involving the full unembedding matrix $\mathbf{W}$ at every exit, which is expensive due to the large $d_{\text{model}}$ and $d_{\text{vocab}}$ used in modern LLMs.<sup class="footnote-ref"><a href="#fn-1" id="fnref-1">[1]</a></sup> While this may be less concerning for latency—since the execution of the next transformer block can proceed in parallel with the confidence estimation—it still reduces the overall efficiency of the forward pass. For example, in CALM <a href="#ref-14" class="cite-link">[14]</a>, the authors report that their early-exit model with softmax confidence is approximately twice as expensive in terms of FLOPs compared to a static model (i.e., without early exiting), despite requiring around 50% fewer layers per token on average. This can make early-exiting impractical, especially in scenarios where FLOPs are a critical constraint (e.g., on device).</p>
+                <p class="p-zh">如第 2 节所述，需要一种置信度度量方法来确定模型当前的预测质量是否足够高，才能决定是否终止前向传播、返回提前预测的结果。最常用的方法是基于 Softmax 的度量方式，例如最大 Softmax 概率 $c_t^{\ell} = \max p(x_{t+1} | \mathbf{h}_t^{\ell})$。然而，这个方法需要在每一个出口都进行涉及完整解嵌入矩阵 $\mathbf{W}$ 的计算，鉴于现代 LLM 所用的巨大 $d_{\text{model}}$ 和 $d_{\text{vocab}}$，该计算非常昂贵。<sup class="footnote-ref"><a href="#fn-1" id="fnref-1">[1]</a></sup>虽然这对延迟的影响可能相对较小——因为下一个 Transformer 块的执行可以与置信度估计并行进行——但它仍然降低了前向传播的整体效率。例如，在 CALM <a href="#ref-14" class="cite-link">[14]</a> 中，作者报告称，尽管他们的早退模型平均每个 token 所需的层数减少了约 50%，但就 FLOPs 而言，采用 Softmax 置信度的早退模型，其计算开销约为静态模型（即不使用早退的模型）的两倍。这使早退机制变得不切实际，特别是在 FLOPs 是关键约束条件的场景里（如端侧设备）。</p>
+            </div>
+
+            <!-- 图 1 -->
+            <div class="figure-card" id="fig-1">
+                <img class="paper-img" 
+                     data-src-en="imgs/camera_ready-1.png" 
+                     data-src-zh="imgs/camera_ready-1_zh.png" 
+                     src="imgs/camera_ready-1_zh.png" 
+                     alt="图 1：动态词表剪枝架构示意图">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-1')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <strong>图 1：</strong>左图：推理阶段 Transformer 模型中词表剪枝设置示意图。模型在早退目标下评估输入问题，在参考图中，词表在固定层 $p = 2$ 处被裁剪。在每一个层 $\ell$，模型计算置信度估计 $c_t^\ell$ 并将其与阈值 $\lambda_t^\ell$ 进行比较。当模型对第 $\ell+1$ 层要预测的 token 达到足够的置信度时，即返回该 token。右图：我们提出的剪枝机制的可视化。在出口 $p$ 处，我们首先识别出概率最高的 $K$ 个最可能的 token，并利用它们对解嵌入矩阵 $\mathbf{W}$ 的行进行子采样（裁剪）。生成的剪枝矩阵 $\mathbf{W}_t$ 随后被用于后续所有出口的置信度估计。
+                </figcaption>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To reduce the overhead of confidence estimation in early-exit LLMs, we investigate whether the full computation with $\mathbf{W}$ is indeed necessary at every candidate exit. In particular, we study how quickly the token predicted after passing through all the layers appears among the most likely tokens at earlier layers. As depicted in <a href="#fig-2" class="cite-link">Figure 2</a>, we note that this occurs quite early in the forward pass. For example, in the case of the CALM model <a href="#ref-14" class="cite-link">[14]</a> on the SQuAD dataset, we observe that the token predicted at the last layer appears among the top 10 most likely tokens already at the 2nd layer in 95% of cases.<sup class="footnote-ref"><a href="#fn-2" id="fnref-2">[2]</a></sup> This suggests that mapping to the full vocabulary becomes redundant after a certain (early) layer.</p>
+                <p class="p-zh">为了降低早退 LLM 中置信度估计的开销，我们研究了在每个候选出口处是否确实需要使用 $\mathbf{W}$ 进行全量计算。具体来说，我们研究了在穿过所有层之后预测出的 token，能多快出现在早期各层概率最高的候选词中。如 <a href="#fig-2" class="cite-link">图 2</a> 所示，我们注意到这种情况在前向传播中发生得相当早。例如，在 SQuAD 数据集上的 CALM 模型 <a href="#ref-14" class="cite-link">[14]</a> 中，我们观察到在 95% 的情况下，最后一层预测出的 token 在第 2 层就已经排在前 10 个最可能的 token 之列。<sup class="footnote-ref"><a href="#fn-2" id="fnref-2">[2]</a></sup>这表明在某个（较早的）层之后，映射到全词表就变得冗余了。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">We make use of this empirical observation in the design of our pruning solution. Specifically, we propose to map the hidden states to the full vocabulary only up to and including exit $p$ (e.g., $p=1$ or $p=2$). Then, we use the logits vector $\mathbf{l}_t^{p} = \mathbf{W} \mathbf{h}_t^{p} \in \mathbb{R}^{d_{\text{vocab}}}$ to identify the top $K$ most likely tokens and use those to <em>prune</em> the embedding matrix $\mathbf{W}$ (by selecting the rows associated with the indices of the most likely tokens, see <a href="#fig-1" class="cite-link">Figure 1</a>). We denote the pruned matrix as $\mathbf{W}_t \in \mathbb{R}^{K \times d_{\text{model}}}$ and use it to compute the confidence at all subsequent layers. The index $t$ in $\mathbf{W}_t$ highlights the dynamic nature of our pruning, i.e., it is performed independently for each token in the generated sequence. Since $K \ll d_{\text{vocab}}$, the cost of confidence estimation is significantly reduced.</p>
+                <p class="p-zh">我们在剪枝方案的设计中利用了这一经验观察。具体而言，我们提出仅在截至出口 $p$（包含出口 $p$，例如 $p=1$ 或 $p=2$）之前将隐藏状态映射到全词表。然后，我们利用 logit 向量 $\mathbf{l}_t^{p} = \mathbf{W} \mathbf{h}_t^{p} \in \mathbb{R}^{d_{\text{vocab}}}$ 来识别前 $K$ 个最可能的 token，并用它们来<em>剪枝</em>嵌入矩阵 $\mathbf{W}$（通过选择与最可能 token 索引相关的行，参见 <a href="#fig-1" class="cite-link">图 1</a>）。我们将剪枝后的矩阵记作 $\mathbf{W}_t \in \mathbb{R}^{K \times d_{\text{model}}}$，并用它来计算后续所有层的置信度。$\mathbf{W}_t$ 中的索引 $t$ 突出了我们剪枝的动态特性，即剪枝是对生成序列中的每一个 token 独立进行的。由于 $K \ll d_{\text{vocab}}$，置信度估计的成本被大幅降低。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To determine the optimal pruning hyperparameters ($p$ and $K$), we suggest using a small calibration dataset and finding the smallest values for which the performance drop remains negligible. We leave the incorporation of more principled selection mechanisms <a href="#ref-8" class="cite-link">[8]</a> for future work.</p>
+                <p class="p-zh">为了确定最佳剪枝超参数（$p$ 和 $K$），我们建议使用一个小型校准数据集，并寻找能使性能下降保持在忽略不计水平的最小值。我们将引入基于严格理论依据的选择机制 <a href="#ref-8" class="cite-link">[8]</a> 留作未来工作。</p>
+            </div>
+
+            <!-- 图 2 -->
+            <div class="figure-card" id="fig-2">
+                <img class="paper-img" 
+                     data-src-en="imgs/try6.png" 
+                     data-src-zh="imgs/try6_zh.png" 
+                     src="imgs/try6_zh.png" 
+                     alt="图 2：Token 在模型各层上的排名趋势图">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-2')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <strong>图 2：</strong>使用早退版本的 T5-large 模型 <a href="#ref-1" class="cite-link">[1]</a> 在 SQuAD <a href="#ref-13" class="cite-link">[13]</a> 和 SamSum <a href="#ref-6" class="cite-link">[6]</a> 数据集上，最终预测 token 在模型各出口/层上的排名（对数尺度）。我们观察到一个清晰的趋势：极早的层就已经表现出最终预测 token 的较低平均排名，这促成了我们动态词表剪枝方法的提出。
+                </figcaption>
+            </div>
+
+            <!-- 【补全：第 3 节脚注 1 & 2】 -->
+            <div class="footnotes-card">
+                <ol class="footnotes-list">
+                    <li id="fn-1">
+                        <div class="para-block">
+                            <p class="p-en">1. Confidence measures based directly on the hidden states $\mathbf{h}_t^{\ell}$ have also been explored, but they have been shown to result in slower exiting compared to softmax-based scores <a href="#ref-14" class="cite-link">[14]</a>. <a href="#fnref-1">↩</a></p>
+                            <p class="p-zh">1. 直接基于隐藏状态 $\mathbf{h}_t^{\ell}$ 的置信度度量方法也曾被探索过，但事实证明，与基于 Softmax 的得分相比，此类方法的早退速度反而更慢 <a href="#ref-14" class="cite-link">[14]</a>。<a href="#fnref-1">↩</a></p>
+                        </div>
+                    </li>
+                    <li id="fn-2">
+                        <div class="para-block">
+                            <p class="p-en">2. We find that early-exit finetuning (see Eq. (6) in <a href="#ref-14" class="cite-link">[14]</a>) is important for ensuring faster token convergence. See <a href="#app-b" class="cite-link">Appendix B</a> for more details. <a href="#fnref-2">↩</a></p>
+                            <p class="p-zh">2. 我们发现早退微调（参见 <a href="#ref-14" class="cite-link">[14]</a> 中的公式 (6)）对确保更快的 token 收敛至关重要。详见 <a href="#app-b" class="cite-link">附录 B</a>。<a href="#fnref-2">↩</a></p>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- 4. 实验 -->
+        <section id="sec-4">
+            <h2>4. 实验 / Experiments</h2>
+            <div class="para-block">
+                <p class="p-en">We closely follow the experimental setup of Schuster et al. <a href="#ref-14" class="cite-link">[14]</a>. Specifically, we use the T5-large model <a href="#ref-12" class="cite-link">[12]</a> and consider the tasks of question answering (SQuAD <a href="#ref-13" class="cite-link">[13]</a>) and text summarization (SamSum <a href="#ref-6" class="cite-link">[6]</a>). As a baseline, we use the CALM model <a href="#ref-14" class="cite-link">[14]</a> with (full) softmax confidence estimation. Our code is publicly available<sup class="footnote-ref"><a href="#fn-3" id="fnref-3">[3]</a></sup>, and we provide further implementation details in <a href="#app-a" class="cite-link">Appendix A</a>.</p>
+                <p class="p-zh">我们紧密遵循 Schuster 等人 <a href="#ref-14" class="cite-link">[14]</a> 的实验设置。具体来说，我们使用 T5-large 模型 <a href="#ref-12" class="cite-link">[12]</a>，并考虑问答（SQuAD <a href="#ref-13" class="cite-link">[13]</a>）和文本摘要（SamSum <a href="#ref-6" class="cite-link">[6]</a>）任务。我们以带有（全量）softmax 置信度估计的 CALM 模型作为基线 <a href="#ref-14" class="cite-link">[14]</a>。我们的代码已开源<sup class="footnote-ref"><a href="#fn-3" id="fnref-3">[3]</a></sup>，且我们在 <a href="#app-a" class="cite-link">附录 A</a> 中提供了更多实现细节。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">The results are presented in <a href="#tab-1" class="cite-link">Table 1</a>. First, we observe that for both tasks, our proposed Dynamic Vocabulary Pruning (DVP) either matches the baseline or incurs only a negligible performance drop. Under the same conditions, it outperforms the softmax implementation in CALM <a href="#ref-14" class="cite-link">[14]</a>, in terms of FLOPs and time required for exit decisions. For instance, on the SQuAD dataset, using a conservative exit threshold ($\lambda = 0.99$), our DVP achieves the same F1 score ($90.6$) while requiring $\sim7\mathrm{x}$ fewer FLOPs than the full softmax baseline. Importantly, unlike other FLOP-efficient confidence measures (e.g., hidden state saturation from <a href="#ref-14" class="cite-link">[14]</a>), our DVP does not require evaluating additional blocks/layers, as evidenced by the similar average exit block indices compared to the baseline. This observation confirms that the pruned vocabulary terms are indeed the ones not usually predicted by the model. Moreover, while not the primary focus of our work, it is encouraging that DVP also results in reduced latency (i.e., shorter time required to compute exit confidence). Overall, these results suggest that our dynamic vocabulary pruning method effectively addresses the high cost of confidence estimation in early-exit LLMs with little to no impact on overall performance.</p>
+                <p class="p-zh">结果如 <a href="#tab-1" class="cite-link">表 1</a> 所示。首先，我们观察到在两个任务中，我们提出的动态词表剪枝（DVP）要么与基线持平，要么仅带来微不足道的性能下降。在相同条件下，就出口决策所需的 FLOPs 和时间而言，它的表现优于 CALM <a href="#ref-14" class="cite-link">[14]</a> 中的 softmax 实现。例如，在 SQuAD 数据集上，使用保守的早退阈值（$\lambda = 0.99$），我们的 DVP 达到了相同的 F1 分数（$90.6$），同时所需的 FLOPs 比全量 softmax 基线少约 $\sim7\mathrm{x}$。重要的是，与其他具备 FLOPs 效率的置信度度量方法（例如来自 <a href="#ref-14" class="cite-link">[14]</a> 的隐藏状态饱和度）不同，我们的 DVP 不需要评估额外的模块/层，这一点可以从与基线相似的平均退出模块索引中得到证实。这一观察证实，被剪枝掉的词表项确实是模型通常不会预测的词项。此外，虽然这不是我们工作的核心重点，但令人鼓励的是，DVP 还降低了延迟（即计算出口置信度所需的时间更短）。总的来说，这些结果表明，我们的动态词表剪枝方法有效地解决了早退 LLM 中置信度估计的高昂成本问题，同时对整体性能几乎没有或完全没有影响。</p>
+            </div>
+
+            <!-- 表 1 -->
+            <div class="table-wrapper" id="tab-1">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>数据集 (Dataset)</th>
+                            <th>置信度 $\lambda$</th>
+                            <th>使用方法 (Method)</th>
+                            <th>得分 ($\uparrow$)</th>
+                            <th>FLOPs/Token ($\downarrow$)</th>
+                            <th>平均退出层数 ($\downarrow$)</th>
+                            <th>置信度计算时间 (s) ($\downarrow$)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td rowspan="4"><strong>SQuAD</strong> <a href="#ref-13" class="cite-link">[13]</a></td>
+                            <td rowspan="2">0.6</td>
+                            <td>CALM</td>
+                            <td><strong>87.5</strong></td>
+                            <td>$2.21 \times 10^8$</td>
+                            <td>2.4</td>
+                            <td>44.5</td>
+                        </tr>
+                        <tr>
+                            <td>+ DVP（本文方法）</td>
+                            <td>87.4</td>
+                            <td><strong>$1.97 \times 10^8$</strong></td>
+                            <td>2.4</td>
+                            <td><strong>40.8</strong></td>
+                        </tr>
+                        <tr>
+                            <td rowspan="2">$\approx 0.99$</td>
+                            <td>CALM</td>
+                            <td>90.6</td>
+                            <td>$13.91 \times 10^8$</td>
+                            <td>20.9</td>
+                            <td>499.9</td>
+                        </tr>
+                        <tr>
+                            <td>+ DVP（本文方法）</td>
+                            <td>90.6</td>
+                            <td><strong>$1.99 \times 10^8$</strong></td>
+                            <td><strong>20.8</strong></td>
+                            <td><strong>413.1</strong></td>
+                        </tr>
+                        <tr>
+                            <td rowspan="4"><strong>SamSum</strong> <a href="#ref-6" class="cite-link">[6]</a></td>
+                            <td rowspan="2">0.6</td>
+                            <td>CALM</td>
+                            <td><strong>33.8</strong></td>
+                            <td>$4.21 \times 10^8$</td>
+                            <td>5.5</td>
+                            <td>90.0</td>
+                        </tr>
+                        <tr>
+                            <td>+ DVP（本文方法）</td>
+                            <td>33.7</td>
+                            <td><strong>$2.01 \times 10^8$</strong></td>
+                            <td><strong>5.4</strong></td>
+                            <td><strong>81.0</strong></td>
+                        </tr>
+                        <tr>
+                            <td rowspan="2">$\approx 0.99$</td>
+                            <td>CALM</td>
+                            <td>43.1</td>
+                            <td>$11.13 \times 10^8$</td>
+                            <td>16.5</td>
+                            <td>162.0</td>
+                        </tr>
+                        <tr>
+                            <td>+ DVP（本文方法）</td>
+                            <td>43.1</td>
+                            <td><strong>$2.12 \times 10^8$</strong></td>
+                            <td><strong>16.4</strong></td>
+                            <td><strong>136.0</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 【补全：第 4 节脚注 3】 -->
+            <div class="footnotes-card">
+                <ol class="footnotes-list" start="3">
+                    <li id="fn-3">
+                        <div class="para-block">
+                            <p class="p-en">3. <a href="https://github.com/MatteoNulli/Vocabulary_pruning/tree/main" target="_blank">https://github.com/MatteoNulli/Vocabulary_pruning/tree/main</a> <a href="#fnref-3">↩</a></p>
+                            <p class="p-zh">3. <a href="https://github.com/MatteoNulli/Vocabulary_pruning/tree/main" target="_blank">https://github.com/MatteoNulli/Vocabulary_pruning/tree/main</a> <a href="#fnref-3">↩</a></p>
+                        </div>
+                    </li>
+                </ol>
+            </div>
+        </section>
+
+        <!-- 5. 结论与未来工作 -->
+        <section id="sec-5">
+            <h2>5. 结论与未来工作 / Conclusion & Future Work</h2>
+            <div class="para-block">
+                <p class="p-en">Our work tackles the high cost of confidence estimation in early-exit LLMs, which arises from large vocabulary sizes. By dynamically pruning the vocabulary for every generated token, we demonstrate that efficient confidence computation is achievable without compromising performance. Our proposed vocabulary pruning is completely post-hoc, making it nicely compatible with existing pretrained early-exit LLMs. We hope our findings encourage a reconsideration of the trend towards sacrificing model adaptivity (i.e., reducing the number of possible exits <a href="#ref-1" class="cite-link">[1]</a>) due to the growing computational cost of exiting decisions. In future work, it would be valuable to validate our approach on other early-exit LLMs <a href="#ref-17" class="cite-link">[17]</a> and explore more advanced pruning mechanisms (e.g., using product-of-experts ensembles across exits <a href="#ref-7" class="cite-link">[7]</a>) beyond the simple top-K strategy used here. Future work could also investigate the impact of dynamic vocabulary pruning on confidence calibration <a href="#ref-11" class="cite-link">[11]</a>.</p>
+                <p class="p-zh">我们的工作解决了早退 LLM 中由于庞大词表规模所导致的置信度估计高成本问题。通过为每个生成的 token 动态地剪枝词表，我们证明了在不牺牲性能的前提下，实现高效的置信度计算是可行的。我们提出的词表剪枝完全是事后（post-hoc）的，因此可以很好地兼容现有的预训练早退 LLM。我们希望我们的发现能够促使人们重新审视因早退决策计算开销不断增长而牺牲模型的自适应性（即减少可能出口的数量 <a href="#ref-1" class="cite-link">[1]</a>）这一趋势。在未来工作中，将我们的方法在其他早退 LLM <a href="#ref-17" class="cite-link">[17]</a> 上进行验证，并探索超越本文所使用的简单 top-K 策略的更高级剪枝机制（例如跨出口使用专家乘积集成/product-of-experts ensembles <a href="#ref-7" class="cite-link">[7]</a>），都具有重要价值。未来工作还可以深入探讨动态词表剪枝对置信度校准（confidence calibration）<a href="#ref-11" class="cite-link">[11]</a> 的影响。</p>
+            </div>
+        </section>
+
+        <!-- 参考文献 (全量还原文献 1~21) -->
+        <section id="references">
+            <h2>参考文献 / References</h2>
+            <ul class="ref-list">
+                <li class="ref-item" id="ref-1">
+                    [1] S. Bae, J. Ko, H. Song, and S.-Y. Yun. Fast and robust early-exiting framework for autoregressive language models with synchronized parallel decoding, 2023. <a href="https://arxiv.org/abs/2310.05424" target="_blank">arXiv:2310.05424</a>.
+                </li>
+                <li class="ref-item" id="ref-2">
+                    [2] G. Bai, Z. Chai, C. Ling, S. Wang, J. Lu, N. Zhang, T. Shi, Z. Yu, M. Zhu, Y. Zhang, et al. Beyond efficiency: A systematic survey of resource-efficient large language models. <a href="https://arxiv.org/abs/2401.00625" target="_blank">arXiv:2401.00625</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-3">
+                    [3] T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. Language models are few-shot learners. In <em>NeurIPS</em>, 2020. <a href="https://arxiv.org/abs/2005.14165" target="_blank">arXiv:2005.14165</a>.
+                </li>
+                <li class="ref-item" id="ref-4">
+                    [4] M. Elbayad, J. Gu, E. Grave, and M. Auli. Depth-adaptive transformer. In <em>ICLR</em>, 2020. <a href="https://arxiv.org/abs/1910.10073" target="_blank">arXiv:1910.10073</a>.
+                </li>
+                <li class="ref-item" id="ref-5">
+                    [5] M. Elhoushi, A. Shrivastava, D. Liskovich, B. Hosmer, B. Wasti, L. Lai, A. Mahmoud, B. Acun, S. Agarwal, A. Roman, et al. Layer skip: Enabling early exit inference and self-speculative decoding. <a href="https://arxiv.org/abs/2404.16710" target="_blank">arXiv:2404.16710</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-6">
+                    [6] B. Gliwa, I. Mochol, M. Biesek, and A. Wawer. SAMSum corpus: A human-annotated dialogue dataset for abstractive summarization. In <em>EMNLP Workshop</em>, 2019. <a href="https://arxiv.org/abs/1911.12237" target="_blank">arXiv:1911.12237</a>.
+                </li>
+                <li class="ref-item" id="ref-7">
+                    [7] M. Jazbec, J. Allingham, D. Zhang, and E. Nalisnick. Towards anytime classification in early-exit architectures by enforcing conditional monotonicity. In <em>NeurIPS</em>, 36, 2024.
+                </li>
+                <li class="ref-item" id="ref-8">
+                    [8] M. Jazbec, A. Timans, T. H. Veljković, K. Sakmann, D. Zhang, C. A. Naesseth, and E. Nalisnick. Fast yet safe: Early-exiting with risk control. <a href="https://arxiv.org/abs/2405.20915" target="_blank">arXiv:2405.20915</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-9">
+                    [9] S. Kim, C. Hooper, T. Wattanawong, M. Kang, R. Yan, H. Genc, G. Dinh, Q. Huang, K. Keutzer, M. W. Mahoney, et al. Full stack optimization of transformer inference: a survey. <a href="https://arxiv.org/abs/2302.14017" target="_blank">arXiv:2302.14017</a>, 2023.
+                </li>
+                <li class="ref-item" id="ref-10">
+                    [10] L. Lannelongue, J. Grealey, and M. Inouye. Green algorithms: quantifying the carbon footprint of computation. <em>Advanced Science</em>, 8(12):2100707, 2021.
+                </li>
+                <li class="ref-item" id="ref-11">
+                    [11] L. Meronen, M. Trapp, A. Pilzer, L. Yang, and A. Solin. Fixing overconfidence in dynamic neural networks. In <em>WACV</em>, pages 2680–2690, 2024.
+                </li>
+                <li class="ref-item" id="ref-12">
+                    [12] C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu. Exploring the limits of transfer learning with a unified text-to-text transformer. <em>Journal of Machine Learning Research</em>, 21(140):1–67, 2020.
+                </li>
+                <li class="ref-item" id="ref-13">
+                    [13] P. Rajpurkar, J. Zhang, K. Lopyrev, and P. Liang. SQuAD: 100,000+ questions for machine comprehension of text. <a href="https://arxiv.org/abs/1606.05250" target="_blank">arXiv:1606.05250</a>, 2016.
+                </li>
+                <li class="ref-item" id="ref-14">
+                    [14] T. Schuster, A. Fisch, J. Gupta, M. Dehghani, D. Bahri, V. Q. Tran, Y. Tay, and D. Metzler. Confident adaptive language modeling. In <em>NeurIPS</em>, 2022. <a href="https://arxiv.org/abs/2207.07061" target="_blank">arXiv:2207.07061</a>.
+                </li>
+                <li class="ref-item" id="ref-15">
+                    [15] C. Tao, Q. Liu, L. Dou, N. Muennighoff, Z. Wan, P. Luo, M. Lin, and N. Wong. Scaling laws with vocabulary: Larger models deserve larger vocabularies. <a href="https://arxiv.org/abs/2407.13623" target="_blank">arXiv:2407.13623</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-16">
+                    [16] S. Teerapittayanon, B. McDanel, and H.-T. Kung. Branchynet: Fast inference via early exiting from deep neural networks. In <em>ICPR</em>, pages 2464–2469. IEEE, 2016.
+                </li>
+                <li class="ref-item" id="ref-17">
+                    [17] N. Varshney, A. Chatterjee, M. Parmar, and C. Baral. Accelerating llm inference by enabling intermediate layer decoding. <a href="https://arxiv.org/abs/2310.18581" target="_blank">arXiv:2310.18581</a>, 2023.
+                </li>
+                <li class="ref-item" id="ref-18">
+                    [18] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin. Attention is all you need. In <em>NeurIPS</em>, 30, 2017.
+                </li>
+                <li class="ref-item" id="ref-19">
+                    [19] P. Villalobos, A. Ho, J. Sevilla, T. Besiroglu, L. Heim, and M. Hobbhahn. Will we run out of data? limits of llm scaling based on human-generated data, 2024.
+                </li>
+                <li class="ref-item" id="ref-20">
+                    [20] M. Xu, W. Yin, D. Cai, R. Yi, D. Xu, Q. Wang, B. Wu, Y. Zhao, C. Yang, S. Wang, et al. A survey of resource-efficient llm and multimodal foundation models. <a href="https://arxiv.org/abs/2401.08092" target="_blank">arXiv:2401.08092</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-21">
+                    [21] Z. Zhou, X. Ning, K. Hong, T. Fu, J. Xu, S. Li, Y. Lou, L. Wang, Z. Yuan, X. Li, et al. A survey on efficient inference for large language models. <a href="https://arxiv.org/abs/2404.14294" target="_blank">arXiv:2404.14294</a>, 2024.
+                </li>
+            </ul>
+        </section>
+
+        <!-- 附录 (100% 完整双语还原) -->
+        <section id="appendix">
+            <h2>附录 / Appendix</h2>
+            
+            <!-- 附录 A -->
+            <h3 id="app-a">附录 A：实现细节 / Appendix A: Implementation Details</h3>
+            <div class="para-block">
+                <p class="p-en">We ran our experiments on 1x Nvidia A100 80GB - SMX4 GPU. Our code is available at <a href="https://github.com/MatteoNulli/Vocabulary_pruning/tree/main" target="_blank">https://github.com/MatteoNulli/Vocabulary_pruning/tree/main</a>.</p>
+                <p class="p-zh">我们在 1x Nvidia A100 80GB - SMX4 GPU 上运行了实验。我们的代码可在 <a href="https://github.com/MatteoNulli/Vocabulary_pruning/tree/main" target="_blank">https://github.com/MatteoNulli/Vocabulary_pruning/tree/main</a> 获取。</p>
+            </div>
+            
+            <div class="para-block">
+                <p class="p-en">We report all the relevant early-exiting hyperparameters for our experiments in Table 2. Our DVP approach introduces $p$ and $K$ which represent the pruning exit index and the pruned vocabulary size, respectively. The <code>top-2 diff</code> strategy indicates that the exit confidence $c_t^\ell$ is computed as the difference between the probabilities of the top two tokens. The <code>decaying</code> threshold $\lambda_t$ means that the exit threshold decreases for later tokens in the generated response (see Eq. (5) in <a href="#ref-14" class="cite-link">[14]</a>).</p>
+                <p class="p-zh">表 2 总结了实验中的主要早退超参数。我们的 DVP 方法引入了 $p$ 和 $K$，分别代表剪枝出口索引和剪枝后的词表大小。<code>top-2 diff</code> 策略表示出口置信度 $c_t^\ell$ 是根据概率最高的前两个 token 的概率差计算的。<code>decaying</code> 衰减阈值 $\lambda_t$ 意味着退出阈值会随着生成响应中后续 token 的增加而降低（参见 <a href="#ref-14" class="cite-link">[14]</a> 中的公式 (5)）。</p>
+            </div>
+
+            <!-- 【补全：表 2 / Table 2】 -->
+            <div class="table-wrapper" id="tab-2">
+                <table>
+                    <thead>
+                        <tr>
+                            <th rowspan="2">超参数 (Hyperparameter)</th>
+                            <th colspan="2">SQuAD</th>
+                            <th colspan="2">SamSum</th>
+                        </tr>
+                        <tr>
+                            <th>CALM</th>
+                            <th>DVP（本文）</th>
+                            <th>CALM</th>
+                            <th>DVP（本文）</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>$p$</strong> (剪枝出口索引)</td>
+                            <td>-</td>
+                            <td>2</td>
+                            <td>-</td>
+                            <td>2</td>
+                        </tr>
+                        <tr>
+                            <td><strong>$K$</strong> (剪枝词表大小)</td>
+                            <td>-</td>
+                            <td>64</td>
+                            <td>-</td>
+                            <td>512</td>
+                        </tr>
+                        <tr>
+                            <td><strong>$c_t^\ell$</strong> (置信度计算)</td>
+                            <td>top-2 diff</td>
+                            <td>top-2 diff</td>
+                            <td>top-2 diff</td>
+                            <td>top-2 diff</td>
+                        </tr>
+                        <tr>
+                            <td><strong>$\lambda_t$</strong> (退出阈值)</td>
+                            <td>static</td>
+                            <td>static</td>
+                            <td>decaying ($\tau = 4$)</td>
+                            <td>decaying ($\tau = 4$)</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- 附录 B -->
+            <h3 id="app-b">附录 B：补充实验 / Appendix B: Additional Experiments</h3>
+            <div class="para-block">
+                <p class="p-en">In Section 3, we reported that, for an early-exit LLM like CALM <a href="#ref-14" class="cite-link">[14]</a>, the token predicted at the final layer is often among the top-K predicted tokens quite early in the process. Here, we investigate the effect of adapting the unembedding matrix $\mathbf{W}$ to intermediate representations $\mathbf{h}_t^\ell$ through early-exit finetuning (see Eq. (6) in <a href="#ref-14" class="cite-link">[14]</a>). The results, displayed in Figure 3, show that the T5 model <a href="#ref-12" class="cite-link">[12]</a> without early-exit finetuning exhibits slower convergence compared to the T5 model that has undergone early-exit finetuning (which corresponds to the CALM model). This finding is important for our dynamic vocabulary pruning proposal, as faster convergence enables the selection of lower values for pruning parameters ($p$ and $K$), resulting in larger efficiency savings.</p>
+                <p class="p-zh">在第 3 节中，我们汇报了对于像 CALM <a href="#ref-14" class="cite-link">[14]</a> 这样的早退 LLM，最后一层预测的 token 通常在处理早期就已处于前 $K$ 个预测 token 之列。这里，我们研究了通过早退微调（参见 <a href="#ref-14" class="cite-link">[14]</a> 中的公式 (6)）将解嵌入矩阵 $\mathbf{W}$ 适配到中间表示 $\mathbf{h}_t^\ell$ 的效果。图 3 展示的结果表明，未经早退微调的 T5 模型 <a href="#ref-12" class="cite-link">[12]</a> 相比经历过早退微调的 T5 模型（即 CALM 模型）表现出更慢的收敛速度。这一发现对我们提出的动态词表剪枝方案非常重要，因为更快的收敛能够允许选择更小的剪枝参数（$p$ 和 $K$），从而带来更大的效率提升。</p>
+            </div>
+
+            <!-- 图 3 卡片 -->
+            <div class="figure-card" id="fig-3">
+                <img class="paper-img" 
+                     data-src-en="imgs/combined-ft-nft.png" 
+                     data-src-zh="imgs/combined-ft-nft_zh.png" 
+                     src="imgs/combined-ft-nft_zh.png" 
+                     alt="图 3：早退微调效果对比">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-3')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <strong>图 3：</strong>SQuAD <a href="#ref-13" class="cite-link">[13]</a> 和 SamSum <a href="#ref-6" class="cite-link">[6]</a> 上最终预测 token 在模型各出口/层上的排名（对数尺度）。<em>左图：</em>基于 CALM <a href="#ref-14" class="cite-link">[14]</a>（即 T5-large 模型 <a href="#ref-1" class="cite-link">[1]</a> 的早退版本）的结果。这些与图 2 中展示的结果相同，在此包含以便于对比。<em>右图：</em>基于 T5-large 模型 <a href="#ref-12" class="cite-link">[12]</a> 的结果，其中在中间层使用未经过适配的原始解嵌入矩阵以促进早退。
+                </figcaption>
+            </div>
+        </section>
+    </main>
+
+
+
+    <!-- 交互控制 JS -->
+    <script>
+        // 模式切换主函数 (zh | en | both)
+        function setMode(mode, btnElement) {
+            document.body.className = 'mode-' + mode;
+            
+            // 更新右侧栏按钮高亮
+            if (btnElement) {
+                document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+                btnElement.classList.add('active');
+            }
+
+            // 图像同步跟随语言状态
+            document.querySelectorAll('.figure-card').forEach(card => {
+                const img = card.querySelector('.paper-img');
+                if (mode === 'zh') {
+                    img.src = img.getAttribute('data-src-zh');
+                } else if (mode === 'en') {
+                    img.src = img.getAttribute('data-src-en');
+                }
+            });
+        }
+
+        // 单张图片独立手动切换语言
+        function toggleImage(cardId) {
+            const card = document.getElementById(cardId);
+            const img = card.querySelector('.paper-img');
+            const srcZh = img.getAttribute('data-src-zh');
+            const srcEn = img.getAttribute('data-src-en');
+
+            if (img.src.includes(srcZh)) {
+                img.src = srcEn;
+            } else {
+                img.src = srcZh;
+            }
+        }
+    </script>
+</body>
+</html>
