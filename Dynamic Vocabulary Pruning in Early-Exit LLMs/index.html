@@ -1342,7 +1342,9 @@
 
         // 模式切换主函数 (zh | en | both)
         function setMode(mode, btnElement) {
-            document.body.className = 'mode-' + mode;
+            // 只替换语言模式类，保留 dark / sb-*-hidden 等状态类，避免侧边栏收起状态被误清除
+            document.body.classList.remove('mode-zh', 'mode-en', 'mode-both');
+            document.body.classList.add('mode-' + mode);
             
             // 更新右侧栏按钮高亮
             if (btnElement) {
