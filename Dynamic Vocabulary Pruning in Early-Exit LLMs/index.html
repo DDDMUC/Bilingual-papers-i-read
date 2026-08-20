@@ -22,7 +22,36 @@
             --text-sub: #475569;
             --text-muted: #94a3b8;
             --border-color: #e2e8f0;
-            --sidebar-width: 280px;    /* 左右侧边栏绝对对称宽度 */
+            --sidebar-width: 300px;    /* 左右侧边栏绝对对称宽度 */
+            --bg-soft: #f8fafc;        /* 浅灰底（按钮、表头等） */
+            --bg-hover: #f1f5f9;       /* 悬停底色 */
+            --bg-active: #eff6ff;      /* 激活底色 */
+            --border-strong: #cbd5e1;
+            --heading-color: #1e293b;
+            --row-alt: #fafbfc;        /* 表格斑马纹 */
+            --row-hover: #eef4ff;      /* 表格行悬停 */
+            --shadow-strong: rgba(15, 23, 42, 0.18);
+        }
+
+        /* 深色阅读模式：覆盖全部色彩变量 */
+        body.dark {
+            --primary: #f1f5f9;
+            --accent: #60a5fa;
+            --accent-hover: #3b82f6;
+            --bg-body: #0b1220;
+            --bg-card: #111a2e;
+            --text-main: #e2e8f0;
+            --text-sub: #94a3b8;
+            --text-muted: #64748b;
+            --border-color: #24304a;
+            --bg-soft: #16203a;
+            --bg-hover: #1b2745;
+            --bg-active: #16294d;
+            --border-strong: #3b4a6b;
+            --heading-color: #e2e8f0;
+            --row-alt: #151f36;
+            --row-hover: #1c2b4d;
+            --shadow-strong: rgba(0, 0, 0, 0.4);
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -52,6 +81,7 @@
             flex-direction: column;
             padding: 32px 20px;
             overflow-y: auto;
+            transition: transform 0.3s ease; /* 收起/展开滑动动画 */
         }
 
         .sidebar-left { left: 0; border-right: 1px solid var(--border-color); text-align: center; }
@@ -59,7 +89,7 @@
 
         .main-content {
             width: calc(100% - (var(--sidebar-width) * 2) - 80px);
-            max-width: 980px;
+            max-width: 1100px;
             margin: 36px auto 60px auto; /* 绝对居中 */
             background: var(--bg-card);
             border-radius: 12px;
@@ -71,6 +101,7 @@
         /* ------------------- 侧边栏与 SVG 图标 ------------------- */
         
         .sidebar-header {
+            flex-shrink: 0;
             font-size: 0.95rem;
             font-weight: 700;
             text-transform: uppercase;
@@ -87,48 +118,249 @@
 
         .sidebar-header svg { width: 18px; height: 18px; stroke: var(--text-muted); }
 
-        .toc-list { list-style: none; display: flex; flex-direction: column; gap: 6px; text-align: center; }
-
-        .toc-list a {
-            display: block;
-            padding: 10px 14px;
-            color: var(--text-sub);
-            text-decoration: none;
-            font-size: 0.95rem;
-            font-weight: 500;
-            border-radius: 8px;
-            transition: all 0.15s ease;
+        .sidebar-dock nav {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0; /* 允许内部 flex 子项正确撑满 */
         }
 
-        .toc-list a:hover { color: var(--accent); background: #eff6ff; font-weight: 600; }
+        .sidebar-dock .lang-control-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between; /* 语言按钮贴顶，阅读面板贴底 */
+        }
 
+        /* ---------- 目录：条目数量自适应，从顶到底自动均匀铺满 ---------- */
+        .toc-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .toc-list li {
+            flex: 1; /* 每个条目平均分走剩余高度，数量任意都能铺满，无需写死 px */
+            display: flex;
+            min-height: 0;
+        }
+
+        .toc-list li + li { border-top: 1px solid var(--border-color); }
+
+        /* 底部署名卡片：替代原留白占位块，与目录条目一起 flex 等分，渐变描边徽章 */
+        .toc-list li.toc-profile {
+            border-top: 1px solid var(--border-color);
+            padding-top: 22px;
+            padding-bottom: 0px;
+        }
+
+        .toc-profile-card {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 16px;
+            border-radius: 16px;
+            text-align: center;
+            background: linear-gradient(135deg, #5b8cff 0%, #8d7bff 30%, #c084fc 60%, #e9c6ff 100%) padding-box,
+                        linear-gradient(135deg, var(--accent), #7c3aed) border-box;
+            border: 1px solid transparent;
+            box-shadow: 0 4px 16px -10px var(--shadow-strong);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+        }
+
+        .toc-profile-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px -12px var(--shadow-strong);
+        }
+
+        /* 上下装饰短线：与卡片描边同源渐变，悬停时沿中心舒展 */
+        .toc-profile-rule {
+            display: block;
+            width: 24px;
+            height: 2px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--accent), #7c3aed);
+            transform-origin: center;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .toc-profile-card:hover .toc-profile-rule { transform: scaleX(1.6); }
+
+        /* 「暮迟」：徽章主字，两字横排、字距拉开、视觉居中 */
+        .profile-name {
+            font-size: 1.35rem;
+            font-weight: 700;
+            line-height: 1.3;
+            letter-spacing: 0.28em;
+            text-indent: 0.28em; /* 抵消末尾字距，保证居中 */
+            color: var(--text-main);
+        }
+
+        body.dark .toc-profile-card {
+            background: linear-gradient(135deg, #26448f 0%, #42309a 30%, #6b2fa0 60%, #8643b5 100%) padding-box,
+                        linear-gradient(135deg, #3b82f6, #8b5cf6) border-box;
+            border: 1px solid transparent;
+        }
+
+        body.dark .toc-profile-rule {
+            background: linear-gradient(90deg, #3b82f6, #8b5cf6);
+        }
+
+        .toc-list a {
+            position: relative;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 3px;
+            padding: 8px 14px;
+            text-decoration: none;
+            transition: background-color 0.2s ease;
+        }
+
+        /* 悬停时左侧滑入的高亮竖条，与右侧语言按钮呼应 */
+        .toc-list a::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .toc-list a:hover { background-color: var(--bg-hover); }
+        .toc-list a:hover::before { height: 55%; }
+        .toc-list a:hover .toc-zh { color: var(--accent); }
+
+        .toc-zh {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-sub);
+            line-height: 1.35;
+            transition: color 0.2s ease;
+        }
+
+        .toc-en {
+            font-size: 0.72rem;
+            font-weight: 400;
+            color: var(--text-muted);
+            letter-spacing: 0.04em;
+            line-height: 1.3;
+        }
+
+        /* ---------- 语言控制：图标徽标 + 双语标签 + 激活对勾 ---------- */
         .lang-control-panel { display: flex; flex-direction: column; gap: 10px; }
 
         .lang-btn {
+            position: relative;
             display: flex;
             align-items: center;
-            justify-content: center;
-            gap: 8px;
-            padding: 11px 16px;
-            border-radius: 8px;
+            gap: 10px;
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
             border: 1px solid var(--border-color);
-            background: #f8fafc;
+            background: var(--bg-soft);
             color: var(--text-sub);
             font-weight: 600;
-            font-size: 0.9rem;
+            font-size: 0.88rem;
             cursor: pointer;
             transition: all 0.2s ease;
-            width: 100%;
+            text-align: left;
         }
 
-        .lang-btn:hover { background: #f1f5f9; border-color: #cbd5e1; color: var(--primary); }
+        /* 激活时左侧滑入的指示竖条 */
+        .lang-btn::before {
+            content: '';
+            position: absolute;
+            left: -1px;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .lang-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
 
         .lang-btn.active {
             background: var(--primary);
             color: #ffffff;
             border-color: var(--primary);
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.15);
+            box-shadow: 0 6px 16px var(--shadow-strong);
         }
+
+        body.dark .lang-btn.active {
+            background: var(--accent);
+            border-color: var(--accent);
+        }
+
+        .lang-btn.active::before { height: 60%; }
+
+        .lang-badge {
+            flex-shrink: 0;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: #eef2ff;
+            color: #4f46e5;
+            border: 1px solid #e0e7ff;
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-badge {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+
+        .lang-label {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            line-height: 1.35;
+            min-width: 0;
+        }
+
+        .lang-name { font-size: 0.88rem; font-weight: 600; }
+        .lang-sub { font-size: 0.7rem; font-weight: 400; color: var(--text-muted); }
+
+        .lang-btn.active .lang-sub { color: rgba(255, 255, 255, 0.72); }
+
+        .lang-check {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.68rem;
+            background: var(--accent);
+            color: #ffffff;
+            opacity: 0;
+            transform: scale(0.4);
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-check { opacity: 1; transform: scale(1); }
 
         /* ------------------- 引用与脚注样式 ------------------- */
         
@@ -189,7 +421,7 @@
         .author-list { font-size: 0.95rem; color: var(--text-sub); margin-bottom: 12px; }
         .badge-venue {
             display: inline-block;
-            background: #f1f5f9;
+            background: var(--bg-hover);
             color: var(--text-sub);
             font-size: 0.85rem;
             font-weight: 600;
@@ -217,7 +449,7 @@
         body.mode-en .p-zh { display: none !important; }
 
         body.mode-both .p-en {
-            color: #64748b;
+            color: var(--text-sub);
             font-size: 0.98em;
             margin-bottom: 6px;
         }
@@ -235,16 +467,16 @@
             color: var(--primary);
             margin: 42px 0 20px 0;
             padding-bottom: 8px;
-            border-bottom: 2px solid #f1f5f9;
+            border-bottom: 2px solid var(--bg-hover);
         }
 
-        h3 { font-size: 1.15rem; font-weight: 600; color: #1e293b; margin: 24px 0 12px 0; }
+        h3 { font-size: 1.15rem; font-weight: 600; color: var(--heading-color); margin: 24px 0 12px 0; }
 
         /* 图表卡片 */
         .figure-card {
             margin: 36px 0;
             text-align: center;
-            background: #ffffff;
+            background: var(--bg-card);
             border: 1px solid var(--border-color);
             padding: 24px;
             border-radius: 12px;
@@ -255,7 +487,7 @@
 
         .img-swap-btn {
             margin-top: 14px;
-            background: #f8fafc;
+            background: var(--bg-soft);
             border: 1px solid var(--border-color);
             padding: 7px 18px;
             font-size: 0.85rem;
@@ -283,7 +515,7 @@
 
         table { width: 100%; border-collapse: collapse; font-size: 0.92rem; text-align: center; }
         th, td { padding: 12px 16px; border-bottom: 1px solid var(--border-color); }
-        th { background-color: #f8fafc; font-weight: 700; color: #334155; }
+        th { background-color: var(--bg-soft); font-weight: 700; color: var(--heading-color); }
 
         /* 参考文献列表 */
         .ref-list { list-style: none; padding: 0; margin-top: 20px; }
@@ -299,14 +531,201 @@
         .ref-item a { color: var(--accent); text-decoration: none; word-break: break-all; }
         .ref-item a:hover { text-decoration: underline; }
 
+        /* ------------------- 侧边栏收起 / 展开 ------------------- */
+        .sidebar-toggle {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 200;
+            width: 22px;
+            height: 60px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            cursor: pointer;
+            font-size: 1rem;
+            line-height: 1;
+            transition: left 0.3s ease, right 0.3s ease, background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .sidebar-toggle svg { transition: transform 0.3s ease; }
+
+        .sidebar-toggle:hover { background: var(--bg-active); color: var(--accent); }
+
+        .sidebar-toggle-left {
+            left: var(--sidebar-width);
+            border-left: none;
+            border-radius: 0 8px 8px 0;
+        }
+
+        .sidebar-toggle-right {
+            right: var(--sidebar-width);
+            border-right: none;
+            border-radius: 8px 0 0 8px;
+        }
+
+        /* 收起状态：侧边栏滑出，手柄贴到页面边缘，箭头反向 */
+        body.sb-left-hidden .sidebar-left { transform: translateX(-100%); }
+        body.sb-right-hidden .sidebar-right { transform: translateX(100%); }
+
+        body.sb-left-hidden .sidebar-toggle-left { left: 0; }
+        body.sb-right-hidden .sidebar-toggle-right { right: 0; }
+
+        body.sb-left-hidden .sidebar-toggle-left svg,
+        body.sb-right-hidden .sidebar-toggle-right svg { transform: rotate(180deg); }
+
+        /* 正文宽度联动：收起一个侧边栏 / 收起两个 */
+        .main-content { transition: width 0.3s ease; }
+
+        body.sb-left-hidden:not(.sb-right-hidden) .main-content,
+        body.sb-right-hidden:not(.sb-left-hidden) .main-content {
+            width: calc(100% - var(--sidebar-width) - 80px);
+        }
+
+        body.sb-left-hidden.sb-right-hidden .main-content {
+            width: calc(100% - 80px);
+        }
+
         /* 响应式适配 */
         @media (max-width: 1300px) {
             .sidebar-dock { position: static; width: 100%; height: auto; border: none; border-bottom: 1px solid var(--border-color); }
             .main-content { width: 100%; margin: 20px auto; padding: 30px 20px; }
+            .sidebar-toggle { display: none; } /* 窄屏下侧边栏变为顶部布局，收起按钮无意义 */
+
+            /* 窄屏下目录与语言控制恢复按内容高度排列，不再拉伸铺满 */
+            .sidebar-dock nav, .sidebar-dock .lang-control-panel { flex: none; }
+            .toc-list { flex: none; }
+            .toc-list li { flex: none; }
+            .toc-list li + li { border-top: none; }
+            .toc-list a { padding: 10px 14px; }
+
+            /* 窄屏下名片卡片独立成块，与上方目录拉开间距 */
+            .toc-list li.toc-profile { border-top: 1px solid var(--border-color); margin-top: 12px; }
+        }
+
+        /* ------------------- 阅读体验增强 ------------------- */
+        /* 顶部阅读进度条（仅 transform 动画，性能友好） */
+        .reading-progress {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            z-index: 300;
+            background: linear-gradient(90deg, var(--accent), #60a5fa);
+            transform: scaleX(0);
+            transform-origin: 0 50%;
+            pointer-events: none;
+        }
+
+        /* 目录当前章节高亮 */
+        .toc-list a.active { background-color: var(--bg-active); }
+        .toc-list a.active::before { height: 55%; }
+        .toc-list a.active .toc-zh { color: var(--accent); font-weight: 700; }
+
+        /* 表格斑马纹与行高亮 */
+        .table-wrapper tbody tr:nth-child(even) { background: var(--row-alt); }
+        .table-wrapper tbody tr:hover { background: var(--row-hover); }
+
+        /* 摘要卡片渐变底 + 蓝色主题条 */
+        .abstract-card {
+            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+            border-left: 4px solid var(--accent);
+        }
+
+        /* 键盘焦点可见性 */
+        a:focus-visible, button:focus-visible {
+            outline: 2px solid var(--accent);
+            outline-offset: 2px;
+        }
+
+        /* ------------------- 外观 / 字号控制（右侧栏底部） ------------------- */
+        .lang-btns { display: flex; flex-direction: column; gap: 10px; }
+
+        .reader-widgets {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .reader-settings { display: flex; flex-direction: column; gap: 12px; }
+
+        .settings-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .settings-label {
+            font-size: 0.88rem;
+            font-weight: 600;
+            color: var(--text-sub);
+        }
+
+        .icon-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 40px;
+            height: 40px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-soft);
+            color: var(--text-sub);
+            cursor: pointer;
+            font-size: 1.05rem;
+            font-weight: 700;
+            line-height: 1;
+            transition: all 0.2s ease;
+        }
+
+        .icon-btn:hover { background: var(--bg-hover); color: var(--accent); border-color: var(--border-strong); }
+
+        .icon-btn svg { width: 19px; height: 19px; }
+
+        .icon-moon { display: block; }
+        .icon-sun { display: none; }
+        body.dark .icon-moon { display: none; }
+        body.dark .icon-sun { display: block; }
+
+        .fs-controls { display: flex; align-items: center; gap: 8px; }
+
+        .fs-value {
+            min-width: 52px;
+            text-align: center;
+            font-size: 0.88rem;
+            font-weight: 700;
+            color: var(--text-main);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* 深色模式下的细节修正 */
+        body.dark .abstract-card {
+            background: linear-gradient(135deg, #16203a 0%, #131c33 100%);
+        }
+        body.dark .cite-link:hover { background-color: #1e3a5f; }
+        body.dark .main-content { box-shadow: 0 4px 24px rgba(0, 0, 0, 0.25); }
+
+        /* 尊重系统「减弱动态效果」偏好 */
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+                animation: none !important;
+                transition: none !important;
+            }
         }
     </style>
 </head>
 <body class="mode-both">
+
+    <!-- 顶部阅读进度条 -->
+    <div class="reading-progress" aria-hidden="true"></div>
 
     <!-- 左侧栏：贴极左边，目录居中 (Left Sidebar) -->
     <aside class="sidebar-dock sidebar-left">
@@ -318,14 +737,46 @@
         </div>
         <nav>
             <ul class="toc-list">
-                <li><a href="#abstract">摘要 / Abstract</a></li>
-                <li><a href="#sec-1">1. 引言 / Introduction</a></li>
-                <li><a href="#sec-2">2. 预备知识 / Preliminaries</a></li>
-                <li><a href="#sec-3">3. 动态词表剪枝 / DVP</a></li>
-                <li><a href="#sec-4">4. 实验 / Experiments</a></li>
-                <li><a href="#sec-5">5. 结论与未来工作</a></li>
-                <li><a href="#references">参考文献 / References</a></li>
-                <li><a href="#appendix">附录 / Appendix</a></li>
+                <li><a href="#abstract">
+                    <span class="toc-zh">摘要</span>
+                    <span class="toc-en">Abstract</span>
+                </a></li>
+                <li><a href="#sec-1">
+                    <span class="toc-zh">1. 引言</span>
+                    <span class="toc-en">Introduction</span>
+                </a></li>
+                <li><a href="#sec-2">
+                    <span class="toc-zh">2. 预备知识</span>
+                    <span class="toc-en">Preliminaries</span>
+                </a></li>
+                <li><a href="#sec-3">
+                    <span class="toc-zh">3. 动态词表剪枝</span>
+                    <span class="toc-en">Dynamic Vocabulary Pruning</span>
+                </a></li>
+                <li><a href="#sec-4">
+                    <span class="toc-zh">4. 实验</span>
+                    <span class="toc-en">Experiments</span>
+                </a></li>
+                <li><a href="#sec-5">
+                    <span class="toc-zh">5. 结论与未来工作</span>
+                    <span class="toc-en">Conclusion &amp; Future Work</span>
+                </a></li>
+                <li><a href="#references">
+                    <span class="toc-zh">参考文献</span>
+                    <span class="toc-en">References</span>
+                </a></li>
+                <li><a href="#appendix">
+                    <span class="toc-zh">附录</span>
+                    <span class="toc-en">Appendix</span>
+                </a></li>
+                <!-- 底部署名卡片：仅显示「暮迟」，替代原留白占位块 -->
+                <li class="toc-profile">
+                    <div class="toc-profile-card">
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                        <span class="profile-name">暮迟</span>
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                    </div>
+                </li>
             </ul>
         </nav>
     </aside>
@@ -339,9 +790,53 @@
             <span>语言控制</span>
         </div>
         <div class="lang-control-panel">
-            <button class="lang-btn" onclick="setMode('zh', this)">中文模式</button>
-            <button class="lang-btn" onclick="setMode('en', this)">English Mode</button>
-            <button class="lang-btn active" onclick="setMode('both', this)">中英对照模式</button>
+            <div class="lang-btns">
+                <button class="lang-btn" onclick="setMode('zh', this)">
+                    <span class="lang-badge">中</span>
+                    <span class="lang-label">
+                        <span class="lang-name">中文模式</span>
+                        <span class="lang-sub">简体中文</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn" onclick="setMode('en', this)">
+                    <span class="lang-badge">EN</span>
+                    <span class="lang-label">
+                        <span class="lang-name">English Mode</span>
+                        <span class="lang-sub">English</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn active" onclick="setMode('both', this)">
+                    <span class="lang-badge">⇄</span>
+                    <span class="lang-label">
+                        <span class="lang-name">中英对照模式</span>
+                        <span class="lang-sub">Bilingual</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+            </div>
+
+            <!-- 外观（深色/浅色）与字号调节 -->
+            <div class="reader-widgets">
+                <div class="reader-settings">
+                    <div class="settings-row">
+                        <span class="settings-label">外观</span>
+                        <button class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="切换深色 / 浅色模式">
+                            <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                            <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+                        </button>
+                    </div>
+                    <div class="settings-row">
+                        <span class="settings-label">字号</span>
+                        <div class="fs-controls">
+                            <button class="icon-btn fs-btn" onclick="adjustFontSize(-0.05)" aria-label="减小字号">A−</button>
+                            <span class="fs-value" id="fs-value">100%</span>
+                            <button class="icon-btn fs-btn" onclick="adjustFontSize(0.05)" aria-label="增大字号">A+</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
         </div>
     </aside>
 
@@ -787,10 +1282,64 @@
         </section>
     </main>
 
-
+    <!-- 侧边栏收起 / 展开手柄 -->
+    <button class="sidebar-toggle sidebar-toggle-left" onclick="toggleSidebar('left')" aria-label="收起或展开左侧目录">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button class="sidebar-toggle sidebar-toggle-right" onclick="toggleSidebar('right')" aria-label="收起或展开右侧语言控制">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 18 6-6-6-6"/></svg>
+    </button>
 
     <!-- 交互控制 JS -->
     <script>
+        // 顶部阅读进度条（滚动更新，仅 transform）
+        const readingProgress = document.querySelector('.reading-progress');
+        function updateReadingProgress() {
+            const doc = document.documentElement;
+            const max = doc.scrollHeight - doc.clientHeight;
+            readingProgress.style.transform = 'scaleX(' + (max > 0 ? window.scrollY / max : 0) + ')';
+        }
+        window.addEventListener('scroll', updateReadingProgress, { passive: true });
+        window.addEventListener('resize', updateReadingProgress);
+        updateReadingProgress();
+
+        // 目录滚动高亮（ScrollSpy）：当前章节在左侧目录中点亮
+        const tocLinks = Array.from(document.querySelectorAll('.toc-list a'));
+        const spy = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                tocLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id));
+            });
+        }, { rootMargin: '-20% 0px -70% 0px' });
+        document.querySelectorAll('section[id]').forEach((sec) => spy.observe(sec));
+
+        // 深色 / 浅色模式切换（记忆选择）
+        if (localStorage.getItem('reader-theme') === 'dark') document.body.classList.add('dark');
+        function toggleTheme() {
+            document.body.classList.toggle('dark');
+            localStorage.setItem('reader-theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+        }
+
+        // 字号调节（A⁻ / A⁺，记忆选择）
+        const FONT_BASE = 1.05;
+        let fontScale = parseFloat(localStorage.getItem('reader-font') || '1');
+        function applyFont() {
+            document.body.style.fontSize = (FONT_BASE * fontScale).toFixed(2) + 'rem';
+            const v = document.getElementById('fs-value');
+            if (v) v.textContent = Math.round(fontScale * 100) + '%';
+        }
+        function adjustFontSize(delta) {
+            fontScale = Math.min(1.25, Math.max(0.85, +(fontScale + delta).toFixed(2)));
+            applyFont();
+            localStorage.setItem('reader-font', String(fontScale));
+        }
+        applyFont();
+
+        // 侧边栏收起/展开（left | right），状态记录在 body class 上
+        function toggleSidebar(side) {
+            document.body.classList.toggle(side === 'left' ? 'sb-left-hidden' : 'sb-right-hidden');
+        }
+
         // 模式切换主函数 (zh | en | both)
         function setMode(mode, btnElement) {
             document.body.className = 'mode-' + mode;
