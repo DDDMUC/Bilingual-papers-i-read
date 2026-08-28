@@ -17,3 +17,17 @@
   * 📄 [查看中文排版 PDF](https://dddmuc.github.io/Bilingual-papers-i-read/Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs/%E6%97%A9%E9%80%80%E5%A4%A7%E8%AF%AD%E8%A8%80%E6%A8%A1%E5%9E%8B%E4%B8%AD%E7%9A%84%E5%8A%A8%E6%80%81%E8%AF%8D%E8%A1%A8%E5%89%AA%E6%9E%9D.pdf)
   * 📄 [查看英文原版 arXiv PDF](https://arxiv.org/pdf/2410.18952)
   * 💻 [官方 GitHub 开源代码库](https://github.com/MatteoNulli/Vocabulary_pruning/tree/main)
+
+---
+
+### 2. mHC：流形约束超连接 (DeepSeek-AI 2026)
+* **English Title:** *m*HC: Manifold-Constrained Hyper-Connections
+* **Authors:** Zhenda Xie*, Yixuan Wei*, Huanqi Cao*, Chenggang Zhao, Chengqi Deng, Jiashi Li, Damai Dai, Huazuo Gao, Jiang Chang, Kuai Yu, Liang Zhao, Shangyan Zhou, Zhean Xu, Zhengyan Zhang, Wangding Zeng, Shengding Hu, Yuqing Wang, Jingyang Yuan, Lean Wang, Wenfeng Liang
+* **Affiliations:** DeepSeek-AI
+* **📖 快捷阅读与资源入口：**
+  * 🌐 **[点击查看双语网页 (Live Website)](https://dddmuc.github.io/Bilingual-papers-i-read/mHC%20Manifold-Constrained%20Hyper-Connections/mHC.html)** 👈 
+  * 📄 [查看中文排版 PDF](https://dddmuc.github.io/Bilingual-papers-i-read/mHC%20Manifold-Constrained%20Hyper-Connections/mHC:%20%E6%B5%81%E5%BD%A2%E7%BA%A6%E6%9D%9F%E8%B6%85%E8%BF%9E%E6%8E%A5.pdf)
+  * 📄 [查看英文原版 arXiv PDF](https://arxiv.org/pdf/2512.24880)
+  * 🌐 [查看 arXiv 官方 HTML 版本](https://arxiv.org/html/2512.24880v2)
+  * 📝 [查看 arXiv 论文详情页 (Abstract)](https://arxiv.org/abs/2512.24880)
+  * 📦 [下载 arXiv LaTeX 源码包 (TeX Source)](https://arxiv.org/src/2512.24880)
