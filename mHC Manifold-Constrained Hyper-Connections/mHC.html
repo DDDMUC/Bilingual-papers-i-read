@@ -1,0 +1,1940 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="mode-both">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>mHC: 流形约束超连接 | Manifold-Constrained Hyper-Connections</title>
+    
+    <!-- KaTeX 数学公式渲染 CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {
+                delimiters: [
+                    {left: '$$', right: '$$', display: true},
+                    {left: '$', right: '$', display: false}
+                ],
+                macros: {
+                    '\\hpre': '\\mathcal{H}^{\\mathrm{pre}}_{#1}',
+                    '\\hpost': '\\mathcal{H}^{\\mathrm{post}}_{#1}',
+                    '\\hres': '\\mathcal{H}^{\\mathrm{res}}_{#1}',
+                    '\\tlhpre': '\\tilde{\\mathcal{H}}^{\\mathrm{pre}}_{#1}',
+                    '\\tlhpost': '\\tilde{\\mathcal{H}}^{\\mathrm{post}}_{#1}',
+                    '\\tlhres': '\\tilde{\\mathcal{H}}^{\\mathrm{res}}_{#1}',
+                    '\\ttlhpre': '\\tilde{\\tilde{\\mathcal{H}}}^{\\mathrm{pre}}_{#1}',
+                    '\\ttlhpost': '\\tilde{\\tilde{\\mathcal{H}}}^{\\mathrm{post}}_{#1}',
+                    '\\ttlhres': '\\tilde{\\tilde{\\mathcal{H}}}^{\\mathrm{res}}_{#1}',
+                    '\\coloneq': '\\mathrel{\\vcenter{:}}=',
+                    '\\argmin': '\\operatorname*{argmin}',
+                    '\\argmax': '\\operatorname*{argmax}'
+                }
+            });"></script>
+
+    <style>
+        :root {
+            --primary: #0f172a;        /* 极深藏青 */
+            --accent: #1d4ed8;         /* 科技蓝 / DeepSeek 主题色 */
+            --accent-hover: #1e40af;
+            --bg-body: #f8fafc;        /* 冷灰背景 */
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-sub: #475569;
+            --text-muted: #94a3b8;
+            --border-color: #e2e8f0;
+            --sidebar-width: 300px;    /* 左右侧边栏绝对对称宽度 */
+            --bg-soft: #f8fafc;        /* 浅灰底（按钮、表头等） */
+            --bg-hover: #f1f5f9;       /* 悬停底色 */
+            --bg-active: #eff6ff;      /* 激活底色 */
+            --border-strong: #cbd5e1;
+            --heading-color: #1e293b;
+            --row-alt: #fafbfc;        /* 表格斑马纹 */
+            --row-hover: #eef4ff;      /* 表格行悬停 */
+            --shadow-strong: rgba(15, 23, 42, 0.18);
+        }
+
+        /* 深色阅读模式 */
+        body.dark {
+            --primary: #f1f5f9;
+            --accent: #60a5fa;
+            --accent-hover: #3b82f6;
+            --bg-body: #0b1220;
+            --bg-card: #111a2e;
+            --text-main: #e2e8f0;
+            --text-sub: #94a3b8;
+            --text-muted: #64748b;
+            --border-color: #24304a;
+            --bg-soft: #16203a;
+            --bg-hover: #1b2745;
+            --bg-active: #16294d;
+            --border-strong: #3b4a6b;
+            --heading-color: #e2e8f0;
+            --row-alt: #151f36;
+            --row-hover: #1c2b4d;
+            --shadow-strong: rgba(0, 0, 0, 0.4);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+            color: var(--text-main);
+            background-color: var(--bg-body);
+            line-height: 1.8;
+            font-size: 1.05rem;
+            min-height: 100vh;
+        }
+
+        /* ------------------- 布局控制 ------------------- */
+        .sidebar-dock {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            width: var(--sidebar-width);
+            background: var(--bg-card);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            padding: 32px 20px;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar-left { left: 0; border-right: 1px solid var(--border-color); text-align: center; }
+        .sidebar-right { right: 0; border-left: 1px solid var(--border-color); text-align: center; }
+
+        .main-content {
+            width: calc(100% - (var(--sidebar-width) * 2) - 80px);
+            max-width: 1100px;
+            margin: 36px auto 60px auto;
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 56px 64px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+            transition: width 0.3s ease;
+        }
+
+        /* ------------------- 侧边栏与 SVG 图标 ------------------- */
+        .sidebar-header {
+            flex-shrink: 0;
+            font-size: 0.95rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .sidebar-header svg { width: 18px; height: 18px; stroke: var(--text-muted); }
+
+        .sidebar-dock nav {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+        }
+
+        .sidebar-dock .lang-control-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* 目录：均匀铺满 */
+        .toc-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .toc-list li {
+            flex: 1;
+            display: flex;
+            min-height: 0;
+        }
+
+        .toc-list li + li { border-top: 1px solid var(--border-color); }
+
+        .toc-list a {
+            position: relative;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            padding: 6px 12px;
+            text-decoration: none;
+            transition: background-color 0.2s ease;
+        }
+
+        .toc-list a::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .toc-list a:hover { background-color: var(--bg-hover); }
+        .toc-list a:hover::before, .toc-list a.active::before { height: 55%; }
+        .toc-list a:hover .toc-zh, .toc-list a.active .toc-zh { color: var(--accent); }
+        .toc-list a.active { background-color: var(--bg-active); }
+
+        .toc-zh {
+            font-size: 0.92rem;
+            font-weight: 600;
+            color: var(--text-sub);
+            line-height: 1.3;
+            transition: color 0.2s ease;
+        }
+
+        .toc-en {
+            font-size: 0.70rem;
+            font-weight: 400;
+            color: var(--text-muted);
+            letter-spacing: 0.02em;
+            line-height: 1.2;
+        }
+
+        /* 暮迟 署名卡片 */
+        .toc-list li.toc-profile {
+            border-top: 1px solid var(--border-color);
+            padding-top: 16px;
+            padding-bottom: 0;
+        }
+
+        .toc-profile-card {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 12px;
+            border-radius: 14px;
+            text-align: center;
+            background: linear-gradient(135deg, #5b8cff 0%, #8d7bff 30%, #c084fc 60%, #e9c6ff 100%) padding-box,
+                        linear-gradient(135deg, var(--accent), #7c3aed) border-box;
+            border: 1px solid transparent;
+            box-shadow: 0 4px 16px -10px var(--shadow-strong);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+        }
+
+        .toc-profile-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px -12px var(--shadow-strong);
+        }
+
+        .toc-profile-rule {
+            display: block;
+            width: 24px;
+            height: 2px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--accent), #7c3aed);
+            transform-origin: center;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .toc-profile-card:hover .toc-profile-rule { transform: scaleX(1.6); }
+
+        .profile-name {
+            font-size: 1.25rem;
+            font-weight: 700;
+            line-height: 1.3;
+            letter-spacing: 0.28em;
+            text-indent: 0.28em;
+            color: var(--text-main);
+        }
+
+        body.dark .toc-profile-card {
+            background: linear-gradient(135deg, #26448f 0%, #42309a 30%, #6b2fa0 60%, #8643b5 100%) padding-box,
+                        linear-gradient(135deg, #3b82f6, #8b5cf6) border-box;
+        }
+
+        /* 语言控制按钮 */
+        .lang-btns { display: flex; flex-direction: column; gap: 10px; }
+
+        .lang-btn {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-soft);
+            color: var(--text-sub);
+            font-weight: 600;
+            font-size: 0.88rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: left;
+        }
+
+        .lang-btn::before {
+            content: '';
+            position: absolute;
+            left: -1px;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .lang-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+
+        .lang-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+            border-color: var(--primary);
+            box-shadow: 0 6px 16px var(--shadow-strong);
+        }
+
+        body.dark .lang-btn.active { background: var(--accent); border-color: var(--accent); }
+        .lang-btn.active::before { height: 60%; }
+
+        .lang-badge {
+            flex-shrink: 0;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: #eef2ff;
+            color: #4f46e5;
+            border: 1px solid #e0e7ff;
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-badge {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+
+        .lang-label { flex: 1; display: flex; flex-direction: column; line-height: 1.35; }
+        .lang-name { font-size: 0.88rem; font-weight: 600; }
+        .lang-sub { font-size: 0.7rem; font-weight: 400; color: var(--text-muted); }
+        .lang-btn.active .lang-sub { color: rgba(255, 255, 255, 0.72); }
+
+        .lang-check {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.68rem;
+            background: var(--accent);
+            color: #ffffff;
+            opacity: 0;
+            transform: scale(0.4);
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-check { opacity: 1; transform: scale(1); }
+
+        /* 阅读设置面板 */
+        .reader-widgets {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .reader-settings { display: flex; flex-direction: column; gap: 12px; }
+        .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .settings-label { font-size: 0.88rem; font-weight: 600; color: var(--text-sub); }
+
+        .icon-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 38px;
+            height: 38px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-soft);
+            color: var(--text-sub);
+            cursor: pointer;
+            font-size: 1.05rem;
+            font-weight: 700;
+            transition: all 0.2s ease;
+        }
+
+        .icon-btn:hover { background: var(--bg-hover); color: var(--accent); border-color: var(--border-strong); }
+        .icon-btn svg { width: 18px; height: 18px; }
+
+        .icon-moon { display: block; }
+        .icon-sun { display: none; }
+        body.dark .icon-moon { display: none; }
+        body.dark .icon-sun { display: block; }
+
+        .fs-controls { display: flex; align-items: center; gap: 8px; }
+        .fs-value { min-width: 48px; text-align: center; font-size: 0.88rem; font-weight: 700; color: var(--text-main); }
+
+        /* ------------------- 正文与排版 ------------------- */
+        .brand-logo-container {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+        .brand-logo {
+            height: 36px;
+            max-width: 200px;
+            object-fit: contain;
+        }
+
+        .paper-header {
+            text-align: center;
+            margin-bottom: 36px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 28px;
+        }
+
+        .title-en { font-size: 2.1rem; font-weight: 800; color: var(--primary); line-height: 1.25; margin-bottom: 8px; }
+        .title-zh { font-size: 1.65rem; font-weight: 700; color: var(--accent); margin-bottom: 18px; }
+        .author-list { font-size: 0.95rem; color: var(--text-sub); margin-bottom: 10px; line-height: 1.6; }
+        .author-affil { font-size: 1.05rem; font-weight: 700; color: var(--text-main); margin-top: 6px; }
+
+        .author-footnote {
+            margin-top: 14px;
+            font-size: 0.88rem;
+            color: var(--text-muted);
+            border-top: 1px dotted var(--border-color);
+            padding-top: 10px;
+        }
+        .author-footnote a { color: var(--accent); text-decoration: none; }
+        .author-footnote a:hover { text-decoration: underline; }
+
+        /* 摘要 */
+        .abstract-card {
+            background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+            border-left: 4px solid var(--accent);
+            padding: 24px 30px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 36px;
+        }
+
+        body.dark .abstract-card { background: linear-gradient(135deg, #16203a 0%, #131c33 100%); }
+        .abstract-title { font-size: 1.15rem; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+
+        /* 双语段落显示机制 */
+        .para-block { margin-bottom: 20px; }
+        body.mode-zh .p-en { display: none !important; }
+        body.mode-en .p-zh { display: none !important; }
+
+        body.mode-both .p-en { color: var(--text-sub); font-size: 0.98em; margin-bottom: 6px; }
+        body.mode-both .p-zh { color: var(--primary); font-weight: 500; margin-bottom: 20px; }
+
+        /* 章节标题 */
+        h2 {
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: var(--primary);
+            margin: 40px 0 18px 0;
+            padding-bottom: 8px;
+            border-bottom: 2px solid var(--bg-hover);
+        }
+
+        h3 { font-size: 1.15rem; font-weight: 600; color: var(--heading-color); margin: 24px 0 12px 0; }
+
+        /* 图表卡片 */
+        .figure-card {
+            margin: 32px 0;
+            text-align: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            padding: 22px;
+            border-radius: 12px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.02);
+        }
+
+        .figure-card img { max-width: 100%; height: auto; border-radius: 6px; }
+
+        .img-swap-btn {
+            margin-top: 14px;
+            background: var(--bg-soft);
+            border: 1px solid var(--border-color);
+            padding: 6px 16px;
+            font-size: 0.84rem;
+            font-weight: 600;
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-sub);
+            transition: all 0.2s;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .img-swap-btn:hover { background: var(--accent); color: #ffffff; border-color: var(--accent); }
+
+        figcaption { font-size: 0.90rem; color: var(--text-sub); margin-top: 14px; text-align: justify; line-height: 1.6; }
+
+        /* 表格样式 */
+        .table-wrapper {
+            overflow-x: auto;
+            margin: 28px 0;
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+        }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.90rem; text-align: center; }
+        th, td { padding: 10px 14px; border-bottom: 1px solid var(--border-color); }
+        th { background-color: var(--bg-soft); font-weight: 700; color: var(--heading-color); }
+        .table-wrapper tbody tr:nth-child(even) { background: var(--row-alt); }
+        .table-wrapper tbody tr:hover { background: var(--row-hover); }
+        .table-caption { font-size: 0.92rem; font-weight: 600; padding: 12px 14px 6px 14px; text-align: left; color: var(--heading-color); }
+        .row-highlight { background-color: #e6f3fd !important; font-weight: 600; }
+        body.dark .row-highlight { background-color: #1e3a5f !important; }
+
+        /* 引用链接 */
+        .cite-link {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 600;
+            padding: 0 2px;
+            border-radius: 3px;
+            transition: background-color 0.2s;
+        }
+        .cite-link:hover { background-color: #dbeafe; text-decoration: underline; }
+        body.dark .cite-link:hover { background-color: #1e3a5f; }
+
+        /* 参考文献列表 */
+        .ref-list { list-style: none; padding: 0; margin-top: 20px; }
+        .ref-item {
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            border-radius: 6px;
+            font-size: 0.90rem;
+            line-height: 1.6;
+            color: var(--text-sub);
+            border-bottom: 1px dotted var(--border-color);
+        }
+        .ref-item a { color: var(--accent); text-decoration: none; word-break: break-all; }
+        .ref-item a:hover { text-decoration: underline; }
+
+        /* 侧边栏折叠按钮 */
+        .sidebar-toggle {
+            position: fixed;
+            top: 50%;
+            transform: translateY(-50%);
+            z-index: 200;
+            width: 22px;
+            height: 60px;
+            padding: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            color: var(--text-muted);
+            cursor: pointer;
+            transition: left 0.3s ease, right 0.3s ease, background-color 0.2s ease, color 0.2s ease;
+        }
+
+        .sidebar-toggle svg { transition: transform 0.3s ease; }
+        .sidebar-toggle:hover { background: var(--bg-active); color: var(--accent); }
+        .sidebar-toggle-left { left: var(--sidebar-width); border-left: none; border-radius: 0 8px 8px 0; }
+        .sidebar-toggle-right { right: var(--sidebar-width); border-right: none; border-radius: 8px 0 0 8px; }
+
+        body.sb-left-hidden .sidebar-left { transform: translateX(-100%); }
+        body.sb-right-hidden .sidebar-right { transform: translateX(100%); }
+        body.sb-left-hidden .sidebar-toggle-left { left: 0; }
+        body.sb-right-hidden .sidebar-toggle-right { right: 0; }
+        body.sb-left-hidden .sidebar-toggle-left svg,
+        body.sb-right-hidden .sidebar-toggle-right svg { transform: rotate(180deg); }
+
+        body.sb-left-hidden:not(.sb-right-hidden) .main-content,
+        body.sb-right-hidden:not(.sb-left-hidden) .main-content { width: calc(100% - var(--sidebar-width) - 80px); }
+        body.sb-left-hidden.sb-right-hidden .main-content { width: calc(100% - 80px); }
+
+        .reading-progress {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 3px;
+            z-index: 300;
+            background: linear-gradient(90deg, var(--accent), #60a5fa);
+            transform: scaleX(0);
+            transform-origin: 0 50%;
+            pointer-events: none;
+        }
+
+        /* 响应式 */
+        @media (max-width: 1300px) {
+            .sidebar-dock { position: static; width: 100%; height: auto; border: none; border-bottom: 1px solid var(--border-color); }
+            .main-content { width: 100%; margin: 20px auto; padding: 28px 18px; }
+            .sidebar-toggle { display: none; }
+            .sidebar-dock nav, .sidebar-dock .lang-control-panel { flex: none; }
+            .toc-list { flex: none; }
+            .toc-list li { flex: none; }
+            .toc-list li + li { border-top: none; }
+            .toc-list a { padding: 8px 12px; }
+            .toc-list li.toc-profile { border-top: 1px solid var(--border-color); margin-top: 12px; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after { animation: none !important; transition: none !important; }
+        }
+    </style>
+</head>
+<body class="mode-both">
+
+    <!-- 顶部阅读进度条 -->
+    <div class="reading-progress" aria-hidden="true"></div>
+
+    <!-- 左侧栏：目录导航 -->
+    <aside class="sidebar-dock sidebar-left">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+            </svg>
+            <span>目录导航</span>
+        </div>
+        <nav>
+            <ul class="toc-list">
+                <li><a href="#abstract">
+                    <span class="toc-zh">摘要</span>
+                    <span class="toc-en">Abstract</span>
+                </a></li>
+                <li><a href="#sec-1">
+                    <span class="toc-zh">1. 引言</span>
+                    <span class="toc-en">Introduction</span>
+                </a></li>
+                <li><a href="#sec-2">
+                    <span class="toc-zh">2. 相关工作</span>
+                    <span class="toc-en">Related Works</span>
+                </a></li>
+                <li><a href="#sec-3">
+                    <span class="toc-zh">3. 预备知识</span>
+                    <span class="toc-en">Preliminary</span>
+                </a></li>
+                <li><a href="#sec-4">
+                    <span class="toc-zh">4. 方法</span>
+                    <span class="toc-en">Method</span>
+                </a></li>
+                <li><a href="#sec-5">
+                    <span class="toc-zh">5. 实验</span>
+                    <span class="toc-en">Experiments</span>
+                </a></li>
+                <li><a href="#sec-6">
+                    <span class="toc-zh">6. 结论与展望</span>
+                    <span class="toc-en">Conclusion &amp; Outlook</span>
+                </a></li>
+                <li><a href="#references">
+                    <span class="toc-zh">参考文献</span>
+                    <span class="toc-en">References</span>
+                </a></li>
+                <li><a href="#appendix">
+                    <span class="toc-zh">附录</span>
+                    <span class="toc-en">Appendix</span>
+                </a></li>
+                <li class="toc-profile">
+                    <div class="toc-profile-card">
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                        <span class="profile-name">暮迟</span>
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                    </div>
+                </li>
+            </ul>
+        </nav>
+    </aside>
+
+    <!-- 右侧栏：语言/外观/字号控制 -->
+    <aside class="sidebar-dock sidebar-right">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 8 6 6M4 14l6-6 2 2M2 5h12M7 2v3M22 22l-5-10-5 10M14 18h6" />
+            </svg>
+            <span>语言控制</span>
+        </div>
+        <div class="lang-control-panel">
+            <div class="lang-btns">
+                <button class="lang-btn" onclick="setMode('zh', this)">
+                    <span class="lang-badge">中</span>
+                    <span class="lang-label">
+                        <span class="lang-name">中文模式</span>
+                        <span class="lang-sub">简体中文</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn" onclick="setMode('en', this)">
+                    <span class="lang-badge">EN</span>
+                    <span class="lang-label">
+                        <span class="lang-name">English Mode</span>
+                        <span class="lang-sub">English</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn active" onclick="setMode('both', this)">
+                    <span class="lang-badge">⇄</span>
+                    <span class="lang-label">
+                        <span class="lang-name">中英对照模式</span>
+                        <span class="lang-sub">Bilingual</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+            </div>
+
+            <div class="reader-widgets">
+                <div class="reader-settings">
+                    <div class="settings-row">
+                        <span class="settings-label">外观</span>
+                        <button class="icon-btn theme-btn" onclick="toggleTheme()" aria-label="切换深色 / 浅色模式">
+                            <svg class="icon-moon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                            <svg class="icon-sun" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>
+                        </button>
+                    </div>
+                    <div class="settings-row">
+                        <span class="settings-label">字号</span>
+                        <div class="fs-controls">
+                            <button class="icon-btn fs-btn" onclick="adjustFontSize(-0.05)" aria-label="减小字号">A−</button>
+                            <span class="fs-value" id="fs-value">100%</span>
+                            <button class="icon-btn fs-btn" onclick="adjustFontSize(0.05)" aria-label="增大字号">A+</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 中间正文主体 -->
+    <main class="main-content">
+        
+        <header class="paper-header">
+            <div class="brand-logo-container">
+                <!-- 优先读取 logo/DeepSeek.svg，无 svg 时自动回退至 png -->
+                <img src="logo/DeepSeek.svg" onerror="this.onerror=null; this.src='logo/DeepSeek.png';" alt="DeepSeek AI Logo" class="brand-logo">
+            </div>
+            <h1 class="title-en"><em>m</em>HC: Manifold-Constrained Hyper-Connections</h1>
+            <h1 class="title-zh"><em>m</em>HC：流形约束超连接</h1>
+            <div class="author-list">
+                <div class="p-en">
+                    Zhenda Xie*<sup>†</sup>, Yixuan Wei*, Huanqi Cao*, Chenggang Zhao, Chengqi Deng, Jiashi Li, Damai Dai, Huazuo Gao, Jiang Chang, Kuai Yu, Liang Zhao, Shangyan Zhou, Zhean Xu, Zhengyan Zhang, Wangding Zeng, Shengding Hu, Yuqing Wang, Jingyang Yuan, Lean Wang, Wenfeng Liang
+                </div>
+                <div class="p-zh">
+                    解振达*<sup>†</sup>, 韦毅轩*, 曹焕琪*, 赵成刚, 邓成奇, 李佳实, 代达劢, 高华佐, 常江, 俞快, 赵亮, 周尚彦, 徐哲安, 张正彦, 曾旺丁, 胡声鼎, 王宇晴, 袁景阳, 王乐安, 梁文锋
+                </div>
+                <div class="author-affil">DeepSeek-AI</div>
+            </div>
+            
+            <div class="author-footnote">
+                <p class="p-en">*Core contributors. <sup>†</sup>Corresponding author: <a href="mailto:xie.zhenda@deepseek.com">xie.zhenda@deepseek.com</a></p>
+                <p class="p-zh">*核心贡献者。<sup>†</sup>通讯作者：<a href="mailto:xie.zhenda@deepseek.com">xie.zhenda@deepseek.com</a></p>
+            </div>
+        </header>
+
+        <!-- 摘要 -->
+        <section id="abstract" class="abstract-card">
+            <div class="abstract-title">摘要 / Abstract</div>
+            <div class="para-block">
+                <p class="p-en">Recently, studies exemplified by Hyper-Connections (HC) have extended the ubiquitous residual connection paradigm established over the past decade by expanding the residual stream width and diversifying connectivity patterns. While yielding substantial performance gains, this diversification fundamentally compromises the identity mapping property intrinsic to the residual connection, which causes severe training instability and restricted scalability, and additionally incurs notable memory access overhead. To address these challenges, we propose <strong>Manifold-Constrained Hyper-Connections</strong> (<strong><em>m</em>HC</strong>), a general framework that projects the residual connection space of HC onto a specific manifold to restore the identity mapping property, while incorporating rigorous infrastructure optimization to ensure efficiency. Empirical experiments demonstrate that <em>m</em>HC is effective for training at scale, offering tangible performance improvements and superior scalability. We anticipate that <em>m</em>HC, as a flexible and practical extension of HC, will contribute to a deeper understanding of topological architecture design and suggest promising directions for the evolution of foundational models.</p>
+                <p class="p-zh">近年来，以超连接（Hyper-Connections，简称 HC）为代表的研究，通过扩大残差流宽度并多样化连接模式，对过去十年里所确立的、被普遍采用的残差连接范式进行了扩充。尽管这种多样化带来了显著的性能提升，但它从根本上损害了残差连接所固有的恒等映射特性，进而产生了严重的训练不稳定性和受限的可扩展性，同时还带来了显著的内存访问开销。为应对这些挑战，我们提出了<strong>流形约束超连接</strong>（<strong>Manifold-Constrained Hyper-Connections，简称 <em>m</em>HC</strong>）。这是一个通用框架，它将 HC 的残差连接空间投影到特定流形上，以恢复恒等映射特性。同时，我们结合严格的基础设施优化来确保效率。经验性实验表明，<em>m</em>HC 在大规模训练中行之有效，能带来切实的性能提升和更优的可扩展性。我们预期，作为 HC 的一种灵活且实用的扩展，<em>m</em>HC 将有助于加深对拓扑架构设计的理解，并为基础模型的演进指明有前景的方向。</p>
+            </div>
+        </section>
+
+        <!-- 图 1 -->
+        <div class="figure-card" id="fig-1">
+            <img class="paper-img" 
+                 data-src-en="figures/teaser_arch_comp-1.png" 
+                 data-src-zh="figures/teaser_arch_comp_cn.png" 
+                 src="figures/teaser_arch_comp_cn.png" 
+                 alt="图 1：残差连接范式的示意图">
+            <br>
+            <button class="img-swap-btn" onclick="toggleImage('fig-1')">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                切换图像语言 (中文 / English)
+            </button>
+            <figcaption>
+                <span class="p-en"><strong>Figure 1 | Illustrations of Residual Connection Paradigms.</strong> This figure compares the structural design of (a) standard Residual Connection, (b) Hyper-Connections (HC), and (c) our proposed Manifold-Constrained Hyper-Connections (<em>m</em>HC). Unlike the unconstrained HC, <em>m</em>HC focuses on optimizing the residual connection space by projecting the matrices onto a constrained manifold to ensure stability.</span>
+                <span class="p-zh"><strong>图 1 | 残差连接范式的示意图。</strong> 该图对比了（a）标准残差连接、（b）超连接（HC）以及（c）我们提出的<strong>流形约束超连接</strong>（<strong><em>m</em>HC</strong>）的结构设计。与无约束的 HC 不同，<em>m</em>HC 聚焦于通过将矩阵投影到约束流形上来优化残差连接空间，从而保证稳定性。</span>
+            </figcaption>
+        </div>
+
+        <!-- 1. 引言 -->
+        <section id="sec-1">
+            <h2>1. 引言 / Introduction</h2>
+            <div class="para-block">
+                <p class="p-en">Deep neural network architectures have undergone rapid evolution since the introduction of ResNets <a href="#ref-he2016deep" class="cite-link">[1]</a>. As illustrated in <a href="#fig-1" class="cite-link">Fig. 1(a)</a>, the structure of a single-layer can be formulated as follows:
+                $$\mathbf{x}_{l+1} = \mathbf{x}_l + \mathcal{F}(\mathbf{x}_l, \mathcal{W}_l), \tag{1}$$
+                where $\mathbf{x}_l$ and $\mathbf{x}_{l+1}$ denote the $C$-dimensional input and output of the $l$-th layer, respectively, and $\mathcal{F}$ represents the residual function. Although the residual function $\mathcal{F}$ has evolved over the past decade to include various operations such as convolution, attention mechanisms, and feed forward networks, the paradigm of the residual connection has maintained its original form. Accompanying the progression of Transformer <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> architecture, this paradigm has currently established itself as a fundamental design element in large language models (LLMs) <a href="#ref-brown2020language" class="cite-link">[22]</a>, <a href="#ref-touvron2023llama" class="cite-link">[23]</a>, <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a>.</p>
+                
+                <p class="p-zh">自残差网络（ResNets）<a href="#ref-he2016deep" class="cite-link">[1]</a> 提出以来，深度神经网络架构经历了快速演进。如图 <a href="#fig-1" class="cite-link">图 1(a)</a> 所示，单层结构可表述如下：
+                $$\mathbf{x}_{l+1} = \mathbf{x}_l + \mathcal{F}(\mathbf{x}_l, \mathcal{W}_l), \tag{1}$$
+                其中 $\mathbf{x}_l$ 和 $\mathbf{x}_{l+1}$ 分别表示第 $l$ 层的 $C$ 维输入和输出，$\mathcal{F}$ 代表残差函数。尽管在过去十年中，残差函数 $\mathcal{F}$ 已发展出卷积、注意力机制和前馈网络等多种操作形式，但残差连接的范式本身并未改变其原始形态。伴随 Transformer <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> 架构的发展，该范式目前已成为大型语言模型（LLMs）<a href="#ref-brown2020language" class="cite-link">[22]</a>, <a href="#ref-touvron2023llama" class="cite-link">[23]</a>, <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> 的基本设计元素。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">This success is primarily attributed to the concise form of the residual connection. More importantly, early research <a href="#ref-he2016identity" class="cite-link">[2]</a> revealed that the identity mapping property of the residual connection maintains stability and efficiency during large-scale training. By recursively extending the residual connection across multiple layers, Eq. (1) yields:
+                $$\mathbf{x}_L = \mathbf{x}_l + \sum_{i=l}^{L-1} \mathcal{F}(\mathbf{x}_i, \mathcal{W}_i), \tag{2}$$
+                where $L$ and $l$ correspond to deeper and shallower layers, respectively. The term identity mapping refers to the component $\mathbf{x}_l$ itself, which emphasizes the property that the signal from the shallower layer maps directly to the deeper layer without any modification.</p>
+
+                <p class="p-zh">这一成功主要归功于残差连接形式的简洁。更重要的是，早期研究 <a href="#ref-he2016identity" class="cite-link">[2]</a> 揭示，残差连接所具有的恒等映射特性在大规模训练中能够保持稳定性和效率。将残差连接递归地扩展到多层，由式 (1) 可得：
+                $$\mathbf{x}_L = \mathbf{x}_l + \sum_{i=l}^{L-1} \mathcal{F}(\mathbf{x}_i, \mathcal{W}_i), \tag{2}$$
+                其中 $L$ 和 $l$ 分别对应较深和较浅的层。所谓“恒等映射”，指的就是 $\mathbf{x}_l$ 自身这一项，它强调了浅层信号能够不经任何改变直接传递到深层。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Recently, studies exemplified by Hyper-Connections (HC) <a href="#ref-zhu2024hyper" class="cite-link">[15]</a> have introduced a new dimension to the residual connection and empirically demonstrated its performance potential. The single-layer architecture of HC is illustrated in <a href="#fig-1" class="cite-link">Fig. 1(b)</a>. By expanding the width of the residual stream and enhancing connection complexity, HC significantly increases topological complexity without altering the computational overhead of individual units regarding FLOPs. Formally, single-layer propagation in HC is defined as:
+                $$\mathbf{x}_{l+1} = \mathcal{H}_{l}^{\mathrm{res}}\mathbf{x}_l + \mathcal{H}_{l}^{\mathrm{post}\, \top}\mathcal{F}(\mathcal{H}_{l}^{\mathrm{pre}}\mathbf{x}_l, \mathcal{W}_l), \tag{3}$$
+                where $\mathbf{x}_{l}$ and $\mathbf{x}_{l+1}$ denote the input and output of the $l$-th layer, respectively. Unlike the formulation in Eq. (1), the feature dimension of $\mathbf{x}_{l}$ and $\mathbf{x}_{l+1}$ is expanded from $C$ to $n \times C$, where $n$ is the expansion rate. The term $\mathcal{H}_{l}^{\mathrm{res}} \in \mathbb{R}^{n \times n}$ represents a learnable mapping that mixes features within the residual stream. Also as a learnable mapping, $\mathcal{H}_{l}^{\mathrm{pre}} \in \mathbb{R}^{1 \times n}$ aggregates features from the $nC$-dim stream into a $C$-dim layer input, and conversely, $\mathcal{H}_{l}^{\mathrm{post}} \in \mathbb{R}^{1 \times n}$ maps the layer output back onto the stream.</p>
+
+                <p class="p-zh">近年来，以超连接（Hyper-Connections，简称 HC）<a href="#ref-zhu2024hyper" class="cite-link">[15]</a> 为代表的研究为残差连接开辟了新的维度，并通过实验证明了其性能潜力。HC 的单层架构如图 <a href="#fig-1" class="cite-link">图 1(b)</a> 所示。通过扩大残差流的宽度并增强连接的复杂性，HC 在不改变单个模块计算量（FLOPs）的前提下，显著提升了拓扑结构的复杂度。形式上，HC 中单层的传播定义如下：
+                $$\mathbf{x}_{l+1} = \mathcal{H}_{l}^{\mathrm{res}}\mathbf{x}_l + \mathcal{H}_{l}^{\mathrm{post}\, \top}\mathcal{F}(\mathcal{H}_{l}^{\mathrm{pre}}\mathbf{x}_l, \mathcal{W}_l), \tag{3}$$
+                其中 $\mathbf{x}_{l}$ 和 $\mathbf{x}_{l+1}$ 分别为第 $l$ 层的输入和输出。与式 (1) 中的形式不同，这里 $\mathbf{x}_{l}$ 和 $\mathbf{x}_{l+1}$ 的特征维度从 $C$ 扩展为 $n \times C$，其中 $n$ 为扩展率。$\mathcal{H}_{l}^{\mathrm{res}} \in \mathbb{R}^{n \times n}$ 是一个可学习的映射，用于在残差流内部混合特征。同样作为可学习的映射，$\mathcal{H}_{l}^{\mathrm{pre}} \in \mathbb{R}^{1 \times n}$ 将 $nC$ 维流中的特征聚合成 $C$ 维的层输入；与之相对，$\mathcal{H}_{l}^{\mathrm{post}} \in \mathbb{R}^{1 \times n}$ 则将层的输出重新映射回流中。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">However, as the training scale increases, HC introduces potential risks of instability. The primary concern is that the unconstrained nature of HC compromises the identity mapping property when the architecture extends across multiple layers. In architectures comprising multiple parallel streams, an ideal identity mapping serves as a conservation mechanism. It ensures that the average signal intensity across streams remains invariant during both forward and backward propagation. Recursively extending HC to multiple layers via Eq. (3) yields:
+                $$\mathbf{x}_{L} = \left(\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}\right)\mathbf{x}_l + \sum_{i=l}^{L-1}\left(\prod_{j=1}^{L-1-i}\mathcal{H}_{L-j}^{\mathrm{res}}\right)\mathcal{H}_{i}^{\mathrm{post}\, \top}\mathcal{F}(\mathcal{H}_{i}^{\mathrm{pre}}\mathbf{x}_i, \mathcal{W}_i), \tag{4}$$
+                where $L$ and $l$ represent a deeper layer and a shallower layer, respectively. In contrast to Eq. (2), the composite mapping $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ in HC fails to preserve the global mean of the features. This discrepancy leads to unbounded signal amplification or attenuation, resulting in instability during large-scale training. A further consideration is that, while HC preserves computational efficiency in terms of FLOPs, the hardware efficiency concerning memory access costs for the widened residual stream remains unaddressed in the original design. These factors collectively restrict the practical scalability of HC and hinder its application in large-scale training.</p>
+
+                <p class="p-zh">然而，随着训练规模的增大，HC 引入了潜在的不稳定风险。主要问题是，在架构跨越多层进行扩展时，HC 的无约束特性会损害恒等映射性质。在包含多个并行流的架构中，理想的恒等映射起到一种守恒机制的作用，确保前向和后向传播过程中各流之间的平均信号强度保持不变。通过式 (3) 将 HC 递归扩展到多层，可得：
+                $$\mathbf{x}_{L} = \left(\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}\right)\mathbf{x}_l + \sum_{i=l}^{L-1}\left(\prod_{j=1}^{L-1-i}\mathcal{H}_{L-j}^{\mathrm{res}}\right)\mathcal{H}_{i}^{\mathrm{post}\, \top}\mathcal{F}(\mathcal{H}_{i}^{\mathrm{pre}}\mathbf{x}_i, \mathcal{W}_i), \tag{4}$$
+                其中 $L$ 和 $l$ 分别代表较深和较浅的层。与式 (2) 不同，HC 中的复合映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 无法保持特征的全局均值。这种偏差会导致信号出现无界的放大或衰减，从而在大规模训练中引发不稳定。另一个需要考虑的问题是，虽然 HC 在 FLOPs 方面保持了计算效率，但原始设计并未解决因残差流拓宽而带来的内存访问成本方面的硬件效率问题。这些因素共同制约了 HC 在实际应用中的可扩展性，阻碍了其在大规模训练中的部署。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To address these challenges, we propose <strong>Manifold-Constrained Hyper-Connections</strong> (<strong><em>m</em>HC</strong>), as shown in <a href="#fig-1" class="cite-link">Fig. 1(c)</a>, a general framework that projects the residual connection space of HC onto a specific manifold to restore the identity mapping property, while incorporating rigorous infrastructure optimization to ensure efficiency. Specifically, <em>m</em>HC utilizes the Sinkhorn-Knopp algorithm <a href="#ref-sinkhorn1967concerning" class="cite-link">[36]</a> to entropically project $\mathcal{H}_{l}^{\mathrm{res}}$ onto the Birkhoff polytope. This operation effectively constrains the residual connection matrices within the manifold that is constituted by doubly stochastic matrices. Since the row and column sums of these matrices equal to $1$, the operation $\mathcal{H}_{l}^{\mathrm{res}}\mathbf{x}_l$ functions as a convex combination of the input features. This characteristic facilitates a well-conditioned signal propagation where the feature mean is conserved, and the signal norm is strictly regularized, effectively mitigating the risk of vanishing or exploding signals. Furthermore, due to the closure of matrix multiplication for doubly stochastic matrices, the composite mapping $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ retains this conservation property. Consequently, <em>m</em>HC effectively maintains the stability of identity mappings between arbitrary depths. To ensure efficiency, we employ kernel fusion and develop mixed precision kernels utilizing TileLang <a href="#ref-wang2025tilelang" class="cite-link">[25]</a>. Furthermore, we mitigate the memory footprint through selective recomputing and carefully overlap communication within the DualPipe schedule <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a>.</p>
+
+                <p class="p-zh">为应对上述挑战，我们提出了<strong>流形约束超连接</strong>（<strong><em>m</em>HC</strong>），如图 <a href="#fig-1" class="cite-link">图 1(c)</a> 所示，这是一个通用框架，它将 HC 的残差连接空间投影到特定的流形上，以恢复恒等映射特性，同时结合严格的基础设施优化来确保效率。具体来说，<em>m</em>HC 利用 Sinkhorn-Knopp 算法 <a href="#ref-sinkhorn1967concerning" class="cite-link">[36]</a> 将 $\mathcal{H}_{l}^{\mathrm{res}}$ 以熵正则化的方式投影到 Birkhoff 多面体上。该操作有效地将残差连接矩阵约束在由双随机矩阵构成的流形内。由于这些矩阵的行和与列和均为 $1$，因此 $\mathcal{H}_{l}^{\mathrm{res}}\mathbf{x}_l$ 这一操作相当于对输入特征进行凸组合。这一特性有利于实现良态的信号传播，使特征均值得以保持，信号范数得到严格约束，因而有效缓解了信号消失或爆炸的风险。此外，由于双随机矩阵在乘法运算下封闭，复合映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 同样保持该守恒性质。所以，<em>m</em>HC 能够有效地维持任意深度之间恒等映射的稳定性。为确保效率，我们采用了内核融合技术，并利用 TileLang <a href="#ref-wang2025tilelang" class="cite-link">[25]</a> 开发了混合精度内核。同时，我们通过选择性重计算来降低显存占用，并在 DualPipe 调度 <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> 中精心设计通信重叠。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Extensive experiments on language model pretraining demonstrate that <em>m</em>HC exhibits exceptional stability and scalability while maintaining the performance advantages of HC. In-house large-scale training indicates that <em>m</em>HC supports training at scale and introduces only a 6.7% additional time overhead when expansion rate $n=4$.</p>
+                <p class="p-zh">在语言模型预训练上的大量实验表明，<em>m</em>HC 在保留 HC 性能优势的同时，表现出了卓越的稳定性和可扩展性。内部的规模化训练显示，当扩展率 $n=4$ 时，<em>m</em>HC 仅带来 6.7% 的额外时间开销。</p>
+            </div>
+        </section>
+
+        <!-- 2. 相关工作 -->
+        <section id="sec-2">
+            <h2>2. 相关工作 / Related Works</h2>
+            <div class="para-block">
+                <p class="p-en">Architectural advancements in deep learning can be primarily classified into <em>micro-design</em> and <em>macro-design</em>. Micro-design concerns the internal architecture of computational blocks, specifying how features are processed across spatial, temporal, and channel dimensions. In contrast, macro-design establishes the inter-block topological structure, thereby dictating how feature representations are propagated, routed, and merged across distinct layers.</p>
+                <p class="p-zh">深度学习中的架构进步主要可分为<em>微观设计</em>（<em>micro-design</em>）和<em>宏观设计</em>（<em>macro-design</em>）两类。微观设计关注计算模块的内部架构，规定了特征如何在空间、时间和通道维度上被处理。与之相对，宏观设计则建立块与块之间的拓扑结构，决定了特征表示在不同层之间如何传播、路由和合并。</p>
+            </div>
+
+            <h3>2.1 微观设计 / Micro Design</h3>
+            <div class="para-block">
+                <p class="p-en">Driven by parameter sharing and translation invariance, convolution initially dominated the processing of structured signals. While subsequent variations such as depthwise separable <a href="#ref-chollet2017xception" class="cite-link">[7]</a> and grouped convolutions <a href="#ref-xie2017aggregated" class="cite-link">[6]</a> optimized efficiency, the advent of Transformers <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> established Attention and Feed-Forward Networks (FFNs) as the fundamental building blocks of modern architecture. Attention mechanisms facilitate global information propagation, while FFNs enhance the representational capacity of individual features. To balance performance with the computational demands of LLMs, attention mechanisms have evolved towards efficient variants such as Multi-Query Attention (MQA) <a href="#ref-shazeer2019fast" class="cite-link">[9]</a>, Grouped-Query Attention (GQA) <a href="#ref-ainslie2023gqa" class="cite-link">[8]</a>, and Multi-Head Latent Attention (MLA) <a href="#ref-liu2024deepseek" class="cite-link">[10]</a>. Simultaneously, FFNs have been generalized into sparse computing paradigms via Mixture-of-Experts (MoE) <a href="#ref-shazeer2017outrageously" class="cite-link">[11]</a>, <a href="#ref-lepikhin2020gshard" class="cite-link">[12]</a>, <a href="#ref-fedus2022switch" class="cite-link">[13]</a>, allowing for massive parameter scaling without proportional computational costs.</p>
+                
+                <p class="p-zh">在参数共享和平移不变性的驱动下，卷积最初主导了结构化信号的处理。虽然后续如深度可分离卷积 <a href="#ref-chollet2017xception" class="cite-link">[7]</a> 和分组卷积 <a href="#ref-xie2017aggregated" class="cite-link">[6]</a> 的变体优化了效率，但 Transformer <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> 的出现将注意力机制和前馈网络（Feed-Forward Networks，简称 FFN）确立为现代架构的基本构建模块。注意力机制促进全局信息传播，而 FFN 则增强单个特征的表示能力。为了在性能和 LLM 的计算需求之间取得平衡，注意力机制已演变为更高效的变体，如多查询注意力（Multi-Query Attention，简称 MQA）<a href="#ref-shazeer2019fast" class="cite-link">[9]</a>、分组查询注意力（Grouped-Query Attention，简称 GQA）<a href="#ref-ainslie2023gqa" class="cite-link">[8]</a> 和多头潜在注意力（Multi-Head Latent Attention，简称 MLA）<a href="#ref-liu2024deepseek" class="cite-link">[10]</a>。与此同时，FFN 通过混合专家（Mixture-of-Experts，简称 MoE）<a href="#ref-shazeer2017outrageously" class="cite-link">[11]</a>, <a href="#ref-lepikhin2020gshard" class="cite-link">[12]</a>, <a href="#ref-fedus2022switch" class="cite-link">[13]</a> 被泛化为稀疏计算范式，在计算成本亚线性增长的前提下实现参数的大规模扩展。</p>
+            </div>
+
+            <h3>2.2 宏观设计 / Macro Design</h3>
+            <div class="para-block">
+                <p class="p-en">Macro-design governs the global topology of the network <a href="#ref-Srivastava2015highway" class="cite-link">[32]</a>. Following ResNet <a href="#ref-he2016deep" class="cite-link">[1]</a>, architectures such as DenseNet <a href="#ref-huang2017densely" class="cite-link">[3]</a> and FractalNet <a href="#ref-larsson2016fractalnet" class="cite-link">[4]</a> aimed to enhance performance by increasing topological complexity through dense connectivity and multi-path structures, respectively. Deep Layer Aggregation (DLA) <a href="#ref-yu2018deep" class="cite-link">[14]</a> further extended this paradigm by recursively aggregating features across various depths and resolutions.</p>
+                <p class="p-zh">宏观设计控制着网络的全局拓扑结构 <a href="#ref-Srivastava2015highway" class="cite-link">[32]</a>。继残差网络（ResNets）<a href="#ref-he2016deep" class="cite-link">[1]</a> 之后，密集卷积网络（DenseNet）<a href="#ref-huang2017densely" class="cite-link">[3]</a> 和分形网络（FractalNet）<a href="#ref-larsson2016fractalnet" class="cite-link">[4]</a> 等架构分别通过密集连接和多路径结构来增加拓扑复杂度，从而提升性能。深度层聚合（Deep Layer Aggregation，简称 DLA）<a href="#ref-yu2018deep" class="cite-link">[14]</a> 通过递归地聚合不同深度和分辨率的特征，进一步扩展了这一范式。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">More recently, the focus of macro-design has shifted toward expanding the width of the residual stream <a href="#ref-chai-etal-2020-highway" class="cite-link">[35]</a>, <a href="#ref-fang2023crosslayer" class="cite-link">[34]</a>, <a href="#ref-xie2023residualtransformerdualresidual" class="cite-link">[33]</a>, <a href="#ref-pagliardini2024denseformer" class="cite-link">[29]</a>, <a href="#ref-menghani2025laurel" class="cite-link">[30]</a>, <a href="#ref-heddes2025deepcrossattention" class="cite-link">[31]</a>, <a href="#ref-zhu2024hyper" class="cite-link">[15]</a>, <a href="#ref-mak2025residual" class="cite-link">[16]</a>, <a href="#ref-xiao2025muddformer" class="cite-link">[17]</a>. Hyper-Connections (HC) <a href="#ref-zhu2024hyper" class="cite-link">[15]</a> introduced learnable matrices to modulate connection strengths among features at varying depths, while the Residual Matrix Transformer (RMT) <a href="#ref-mak2025residual" class="cite-link">[16]</a> replaced the standard residual stream with an outer-product memory matrix to facilitate feature storage. Similarly, MUDDFormer <a href="#ref-xiao2025muddformer" class="cite-link">[17]</a> employs multiway dynamic dense connections to optimize cross-layer information flow. Despite their potential, these approaches compromise the inherent identity mapping property of the residual connection, thereby introducing instability and hindering scalability. Furthermore, they incur significant memory access overhead due to expanded feature widths. Building upon HC, the proposed <em>m</em>HC restricts the residual connection space onto a specific manifold to restore the identity mapping property, while also incorporating rigorous infrastructure optimizations to ensure efficiency. This approach enhances stability and scalability while maintaining the topological benefits of expanded connections.</p>
+                
+                <p class="p-zh">最近，宏观设计的焦点已转向扩大残差流的宽度 <a href="#ref-chai-etal-2020-highway" class="cite-link">[35]</a>, <a href="#ref-fang2023crosslayer" class="cite-link">[34]</a>, <a href="#ref-xie2023residualtransformerdualresidual" class="cite-link">[33]</a>, <a href="#ref-pagliardini2024denseformer" class="cite-link">[29]</a>, <a href="#ref-menghani2025laurel" class="cite-link">[30]</a>, <a href="#ref-heddes2025deepcrossattention" class="cite-link">[31]</a>, <a href="#ref-zhu2024hyper" class="cite-link">[15]</a>, <a href="#ref-mak2025residual" class="cite-link">[16]</a>, <a href="#ref-xiao2025muddformer" class="cite-link">[17]</a>。超连接（Hyper-Connections，简称 HC）<a href="#ref-zhu2024hyper" class="cite-link">[15]</a> 引入了可学习的矩阵来调节不同深度特征之间的连接强度，而残差矩阵 Transformer（Residual Matrix Transformer，简称 RMT）<a href="#ref-mak2025residual" class="cite-link">[16]</a> 则用外积记忆矩阵取代了标准的残差流，以方便特征存储。类似地，MUDDFormer <a href="#ref-xiao2025muddformer" class="cite-link">[17]</a> 采用多路动态密集连接来优化跨层信息流。尽管这些方法具有潜力，但它们损害了残差连接固有的恒等映射特性，引入了不稳定性，且阻碍了可扩展性。此外，由于特征宽度扩大，它们还产生了不可忽视的内存访问开销。在 HC 的基础上，我们提出的 <em>m</em>HC 将残差连接空间约束到特定的流形上，以恢复恒等映射特性，同时结合严格的基础设施优化来确保效率。该方法在增强稳定性和可扩展性的同时，保留了扩宽连接带来的拓扑优势。</p>
+            </div>
+        </section>
+
+        <!-- 3. 预备知识 -->
+        <section id="sec-3">
+            <h2>3. 预备知识 / Preliminary</h2>
+            <div class="para-block">
+                <p class="p-en">We first establish the notation used in this work. In the HC formulation, the input to the $l$-th layer, $\mathbf{x}_l\in \mathbb{R}^{1\times C}$, is expanded by a factor of $n$ to construct a hidden matrix $\mathbf{x}_l = (\mathbf{x}^\top_{l,0}, \ldots, \mathbf{x}^\top_{l,n-1})^\top \in \mathbb{R}^{n \times C}$ which can be viewed as $n$-stream residual. This operation effectively broadens the width of the residual stream. To govern the read-out, write-in, and updating processes of this stream, HC introduces three learnable linear mappings—$\mathcal{H}^{\mathrm{pre}}_{l}, \mathcal{H}^{\mathrm{post}}_{l}\in \mathbb{R}^{1\times n}$, and $\mathcal{H}^{\mathrm{res}}_{l}\in \mathbb{R}^{n\times n}$. These mappings modify the standard residual connection shown in Eq. (1), resulting in the formulation given in Eq. (3).</p>
+                <p class="p-zh">我们首先建立本文所使用的符号体系。在 HC 的框架中，第 $l$ 层的输入 $\mathbf{x}_l\in \mathbb{R}^{1\times C}$ 被扩展 $n$ 倍，构成一个隐藏矩阵 $\mathbf{x}_l = (\mathbf{x}^\top_{l,0}, \ldots, \mathbf{x}^\top_{l,n-1})^\top \in \mathbb{R}^{n \times C}$，该矩阵可视为 $n$ 流残差。该操作有效地拓宽了残差流的宽度。为了管理该流的读取、写入和更新过程，HC 引入了三个可学习的线性映射——$\mathcal{H}^{\mathrm{pre}}_{l}, \mathcal{H}^{\mathrm{post}}_{l}\in \mathbb{R}^{1\times n}$ 和 $\mathcal{H}^{\mathrm{res}}_{l}\in \mathbb{R}^{n\times n}$。这些映射修改了式 (1) 中所示的标准残差连接，从而得到了式 (3) 中的表达形式。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">In the HC formulation, learnable mappings are composed of two parts of coefficients: the input-dependent one and the global one, referred to as dynamic mappings and static mappings, respectively. Formally, HC computes the coefficients as follows:
+                $$\begin{cases}
+                    \tilde{\mathbf{x}}_l = \text{RMSNorm}(\mathbf{x}_l) \\
+                    \mathcal{H}^{\mathrm{pre}}_{l} = \alpha_l^\mathrm{pre} \cdot \tanh(\theta^\mathrm{pre}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{pre} \\
+                    \mathcal{H}^{\mathrm{post}}_{l} = \alpha_l^\mathrm{post} \cdot \tanh(\theta^\mathrm{post}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{post} \\
+                    \mathcal{H}^{\mathrm{res}}_{l} = \alpha_l^\mathrm{res} \cdot \tanh(\theta^\mathrm{res}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{res},
+                \end{cases} \tag{5}$$
+                where $\text{RMSNorm}(\cdot)$ <a href="#ref-zhang2019root" class="cite-link">[19]</a> is applied to the last dimension, and the scalars $\alpha_l^\mathrm{pre}, \alpha_l^\mathrm{post}$ and $\alpha_l^\mathrm{res} \in \mathbb{R}$ are learnable gating factors initialized to small values. The dynamic mappings are derived via linear projections parameterized by $\theta^\mathrm{pre}_l, \theta^\mathrm{post}_l \in \mathbb{R}^{1 \times C}$ and $\theta^\mathrm{res}_l \in \mathbb{R}^{n \times C}$, while the static mappings are represented by learnable biases $\mathbf{b}_l^\mathrm{pre}, \mathbf{b}_l^\mathrm{post} \in \mathbb{R}^{1\times n}$ and $\mathbf{b}_l^\mathrm{res} \in \mathbb{R}^{n\times n}$.</p>
+
+                <p class="p-zh">在 HC 的框架中，可学习映射由两部分系数组成：与输入相关的部分和全局部分，分别称为动态映射和静态映射。形式上，HC 按如下方式计算这些系数：
+                $$\begin{cases}
+                    \tilde{\mathbf{x}}_l = \text{RMSNorm}(\mathbf{x}_l) \\
+                    \mathcal{H}^{\mathrm{pre}}_{l} = \alpha_l^\mathrm{pre} \cdot \tanh(\theta^\mathrm{pre}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{pre} \\
+                    \mathcal{H}^{\mathrm{post}}_{l} = \alpha_l^\mathrm{post} \cdot \tanh(\theta^\mathrm{post}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{post} \\
+                    \mathcal{H}^{\mathrm{res}}_{l} = \alpha_l^\mathrm{res} \cdot \tanh(\theta^\mathrm{res}_l \tilde{\mathbf{x}}^\top_l) + \mathbf{b}_l^\mathrm{res},
+                \end{cases} \tag{5}$$
+                其中 $\text{RMSNorm}(\cdot)$ <a href="#ref-zhang2019root" class="cite-link">[19]</a> 作用于最后一维，标量 $\alpha_l^\mathrm{pre}, \alpha_l^\mathrm{post}$ 和 $\alpha_l^\mathrm{res} \in \mathbb{R}$ 是可学习的门控因子，初始化为较小值。动态映射通过线性投影得到，其参数为 $\theta^\mathrm{pre}_l, \theta^\mathrm{post}_l \in \mathbb{R}^{1 \times C}$ 和 $\theta^\mathrm{res}_l \in \mathbb{R}^{n \times C}$；而静态映射则由可学习偏置 $\mathbf{b}_l^\mathrm{pre}, \mathbf{b}_l^\mathrm{post} \in \mathbb{R}^{1\times n}$ 和 $\mathbf{b}_l^\mathrm{res} \in \mathbb{R}^{n\times n}$ 表示。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">It is worth noting that the introduction of these mappings—$\mathcal{H}^{\mathrm{pre}}_{l}$, $\mathcal{H}^{\mathrm{post}}_{l}$, and $\mathcal{H}^{\mathrm{res}}_{l}$—incurs negligible computational overhead, as the typical expansion rate $n$, e.g. 4, is much smaller than the input dimension $C$. With this design, HC effectively decouples the information capacity of the residual stream from the layer's input dimension, which is strongly correlated with the model's computational complexity (FLOPs). Consequently, HC offers a new avenue for scaling by adjusting the residual stream width, complementing the traditional scaling dimensions of model FLOPs and training data size discussed in pre-training scaling laws <a href="#ref-Hoffmann2022Chinchilla" class="cite-link">[26]</a>.</p>
+                <p class="p-zh">值得注意的是，引入这些映射——$\mathcal{H}^{\mathrm{pre}}_{l}$、$\mathcal{H}^{\mathrm{post}}_{l}$ 和 $\mathcal{H}^{\mathrm{res}}_{l}$——所带来的计算开销可以忽略不计，因为典型的扩展率 $n$（如 4）远小于输入维度 $C$。通过这种设计，HC 有效地将残差流的信息容量与层的输入维度解耦，而输入维度与模型的计算复杂度（FLOPs）密切相关。因此，HC 通过调整残差流宽度提供了一种新的扩展途径，作为对预训练扩展律 <a href="#ref-Hoffmann2022Chinchilla" class="cite-link">[26]</a> 中讨论的模型 FLOPs 和训练数据量等传统扩展维度的补充。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Although HC necessitates three mappings to manage the dimensional mismatch between the residual stream and the layer input, preliminary experiments presented in <a href="#tab-1" class="cite-link">Table 1</a> indicate that the residual mapping $\mathcal{H}^{\mathrm{res}}_{l}$ yields the most significant performance gain. This finding underscores the critical importance of effective information exchange within the residual stream.</p>
+                <p class="p-zh">尽管 HC 需要三个映射来管理残差流与层输入之间的维度不匹配，但 <a href="#tab-1" class="cite-link">表 1</a> 中的初步实验表明，残差映射 $\mathcal{H}^{\mathrm{res}}_{l}$ 带来了最显著的性能提升。这一发现强调了残差流内部有效信息交换的关键重要性。</p>
+            </div>
+
+            <!-- 表 1 -->
+            <div class="table-wrapper" id="tab-1">
+                <div class="table-caption">
+                    <span class="p-en"><strong>Table 1 | Ablation Study of HC Components.</strong> When a specific mapping ($\mathcal{H}^{\mathrm{pre}}_{l}$, $\mathcal{H}^{\mathrm{post}}_{l}$, or $\mathcal{H}^{\mathrm{res}}_{l}$) is disabled, we employ a fixed mapping to maintain dimensional consistency: uniform weights of $1/n$ for $\mathcal{H}^{\mathrm{pre}}_{l}$, uniform weights of ones for $\mathcal{H}^{\mathrm{post}}_{l}$, and the identity matrix for $\mathcal{H}^{\mathrm{res}}_{l}$.</span>
+                    <span class="p-zh"><strong>表 1 | HC 组件的消融实验。</strong> 当禁用某一特定映射（$\mathcal{H}^{\mathrm{pre}}_{l}$、$\mathcal{H}^{\mathrm{post}}_{l}$ 或 $\mathcal{H}^{\mathrm{res}}_{l}$）时，我们采用固定映射以保持维度一致性：$\mathcal{H}^{\mathrm{pre}}_{l}$ 使用 $1/n$ 的均匀权重，$\mathcal{H}^{\mathrm{post}}_{l}$ 使用全 1 权重，$\mathcal{H}^{\mathrm{res}}_{l}$ 使用单位矩阵。</span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>$\mathcal{H}^{\mathrm{res}}_{l}$</th>
+                            <th>$\mathcal{H}^{\mathrm{pre}}_{l}$</th>
+                            <th>$\mathcal{H}^{\mathrm{post}}_{l}$</th>
+                            <th>绝对损失差 (Absolute Loss Gap)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td></td>
+                            <td></td>
+                            <td></td>
+                            <td>$0.000$</td>
+                        </tr>
+                        <tr>
+                            <td>✓</td>
+                            <td></td>
+                            <td></td>
+                            <td>$-0.022$</td>
+                        </tr>
+                        <tr>
+                            <td>✓</td>
+                            <td>✓</td>
+                            <td></td>
+                            <td>$-0.025$</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td>✓</td>
+                            <td>✓</td>
+                            <td>✓</td>
+                            <td><strong>$-0.027$</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <h3>3.1 数值不稳定性 / Numerical Instability</h3>
+            <div class="para-block">
+                <p class="p-en">While the residual mapping $\mathcal{H}^{\mathrm{res}}_{l}$ is instrumental for performance, its sequential application poses a significant risk to numerical stability. As detailed in Eq. (4), when HC is extended across multiple layers, the effective signal propagation from layer $l$ to $L$ is governed by the composite mapping $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$. Since the learnable mapping $\mathcal{H}^{\mathrm{res}}_{l}$ is unconstrained, this composite mapping inevitably deviates from the identity mapping. Consequently, the signal magnitude is prone to explosion or vanishing during both the forward pass and backpropagation. This phenomenon undermines the fundamental premise of residual learning, which relies on unimpeded signal flow, thereby destabilizing the training process in deeper or larger-scale models.</p>
+                <p class="p-zh">虽然残差映射 $\mathcal{H}^{\mathrm{res}}_{l}$ 对性能至关重要，但逐层使用它会给数值稳定性带来显著风险。如式 (4) 所述，当 HC 跨多层扩展时，从第 $l$ 层到第 $L$ 层的有效信号传播由复合映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 控制。由于可学习映射 $\mathcal{H}^{\mathrm{res}}_{l}$ 是无约束的，该复合映射不可避免地偏离恒等映射。因此，在前向传播和反向传播过程中，信号幅度很容易出现爆炸或消失。这种现象破坏了残差学习的基本前提——即信号畅通无阻地流动——从而使更深或更大规模模型的训练过程变得不稳定。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Empirical evidence supports this analysis. We observe unstable loss behavior in large-scale experiments, as illustrated in <a href="#fig-2" class="cite-link">Fig. 2</a>. Taking <em>m</em>HC as the baseline, HC exhibits an unexpected loss surge around the 12k step, which is highly correlated with the instability in the gradient norm. Furthermore, the analysis on $\mathcal{H}^{\mathrm{res}}_{l}$ validates the mechanism of this instability.</p>
+                <p class="p-zh">经验性实验证据支持了这一分析。我们在大规模实验中观察到了不稳定的损失行为，如图 <a href="#fig-2" class="cite-link">图 2</a> 所示。以 <em>m</em>HC 为基线，HC 在大约第 12k 步时出现了意外的损失激增，这与梯度范数的不稳定性高度相关。此外，对 $\mathcal{H}^{\mathrm{res}}_{l}$ 的分析验证了这种不稳定性的形成机理。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To quantify how the composite mapping $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ amplifies signals along the residual stream, we utilize two metrics. The first, based on the maximum absolute value of the row sums of the composite mapping, captures the worst-case expansion in the forward pass. The second, based on the maximum absolute column sum, corresponds to the backward pass. We refer to these metrics as the <em>Amax Gain Magnitude</em> of the composite mapping. As shown in <a href="#fig-3" class="cite-link">Fig. 3(b)</a>, the Amax Gain Magnitude yields extreme values with peaks of 3000, a stark divergence from 1 that confirms the presence of exploding residual streams.</p>
+                <p class="p-zh">为了量化复合映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 沿残差流放大信号的程度，我们采用了两个度量指标。第一个指标基于复合映射行和的绝对最大值，用于衡量前向传播中最坏情况的放大程度。第二个指标基于列和的绝对最大值，对应反向传播。我们称这两个指标为复合映射的<em>最大增益幅度</em>（Amax Gain Magnitude）。如图 <a href="#fig-3" class="cite-link">图 3(b)</a> 所示，最大增益幅度达到了峰值 3000 的极值，与 1 形成鲜明差距，这证实了残差流存在爆炸现象。</p>
+            </div>
+
+            <!-- 图 2 -->
+            <div class="figure-card" id="fig-2">
+                <img class="paper-img" 
+                     data-src-en="figures/27b_loss_grad-1.png" 
+                     data-src-zh="figures/27b_loss_grad_cn.png" 
+                     src="figures/27b_loss_grad_cn.png" 
+                     alt="图 2：HC 的训练不稳定性">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-2')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 2 | Training Instability of Hyper-Connections (HC).</strong> This figure illustrates (a) the absolute loss gap of HC relative to <em>m</em>HC, and (b) the comparisons of gradient norms. All results are based on 27B models.</span>
+                    <span class="p-zh"><strong>图 2 | Hyper-Connections（HC）的训练不稳定性。</strong> 该图展示了（a）HC 相对于 <em>m</em>HC 的绝对损失差，以及（b）梯度范数的对比。所有结果均基于 27B 模型。</span>
+                </figcaption>
+            </div>
+
+            <!-- 图 3 -->
+            <div class="figure-card" id="fig-3">
+                <img class="paper-img" 
+                     data-src-en="figures/27b_forward_backward_gain-1.png" 
+                     data-src-zh="figures/27b_forward_backward_gain_cn.png" 
+                     src="figures/27b_forward_backward_gain_cn.png" 
+                     alt="图 3：HC 的传播不稳定性">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-3')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 3 | Propagation Instability of Hyper-Connections (HC).</strong> This figure illustrates the propagation dynamics of (a) the single-layer mapping $\mathcal{H}^{\mathrm{res}}_l$ and (b) the composite mapping $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ within the 27B model. The layer index $l$ (x-axis) unrolls each standard Transformer block into two independent layers (Attention and FFN). The Amax Gain Magnitude (y-axis) is calculated as the maximum absolute row sum (for the forward signal) and column sum (for the backward gradient), averaged over all tokens in a selected sequence.</span>
+                    <span class="p-zh"><strong>图 3 | Hyper-Connections（HC）的传播不稳定性。</strong> 该图展示了 27B 模型中（a）单层映射 $\mathcal{H}^{\mathrm{res}}_l$ 和（b）复合映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 的传播动态。层索引 $l$（x 轴）将每个标准 Transformer 块展开为两个独立的层（Attention 和 FFN）。最大增益幅度（y 轴）计算为最大绝对行和（前向信号）和最大绝对列和（反向梯度），并在选定序列的所有 token 上取平均。</span>
+                </figcaption>
+            </div>
+
+            <h3>3.2 系统开销 / System Overhead</h3>
+            <div class="para-block">
+                <p class="p-en">While the computational complexity of HC remains manageable due to the linearity of the additional mappings, the system-level overhead presents a non-negligible challenge. Specifically, memory access (I/O) costs often constitute one of the primary bottlenecks in modern model architectures, which is widely referred to as the "memory wall" <a href="#ref-dao2022flashattention" class="cite-link">[27]</a>. This bottleneck is frequently overlooked in architectural design, yet it decisively impacts runtime efficiency.</p>
+                <p class="p-zh">虽然由于额外映射的线性特性，HC 的计算复杂度仍在可控范围内，但其系统级开销构成了不可忽视的挑战。具体来说，内存访问（I/O）成本通常是现代模型架构的主要瓶颈之一，这一般被称为“内存墙”<a href="#ref-dao2022flashattention" class="cite-link">[27]</a>。这一瓶颈在架构设计中常被忽视，但它却对运行效率有着决定性影响。</p>
+            </div>
+
+            <!-- 表 2 -->
+            <div class="table-wrapper" id="tab-2">
+                <div class="table-caption">
+                    <span class="p-en"><strong>Table 2 | Comparison of Memory Access Costs Per Token.</strong> This analysis accounts for the overhead introduced by the residual stream maintenance in the forward pass, excluding the internal I/O of the layer function $\mathcal{F}$.</span>
+                    <span class="p-zh"><strong>表 2 | 每 Token 内存访问成本对比。</strong> 该分析统计了前向传播中维护残差流所带来的开销，不包含层函数 $\mathcal{F}$ 的内部 I/O。</span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>方法 (Method)</th>
+                            <th>操作 (Operation)</th>
+                            <th>读取 (元素数 / Elements)</th>
+                            <th>写入 (元素数 / Elements)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td rowspan="2"><strong>残差连接</strong><br>(Residual Connection)</td>
+                            <td>残差合并 (Residual Merge)</td>
+                            <td>$2C$</td>
+                            <td>$C$</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong>总 I/O</strong></td>
+                            <td>$\mathbf{2C}$</td>
+                            <td>$\mathbf{C}$</td>
+                        </tr>
+                        <tr>
+                            <td rowspan="6"><strong>超连接</strong><br>(Hyper-Connections)</td>
+                            <td>计算 $\mathcal{H}^{\mathrm{pre}}_{l}$, $\mathcal{H}^{\mathrm{post}}_{l}$, $\mathcal{H}^{\mathrm{res}}_{l}$</td>
+                            <td>$nC$</td>
+                            <td>$n^2+2n$</td>
+                        </tr>
+                        <tr>
+                            <td>$\mathcal{H}^{\mathrm{pre}}_{l}$</td>
+                            <td>$nC+n$</td>
+                            <td>$C$</td>
+                        </tr>
+                        <tr>
+                            <td>$\mathcal{H}^{\mathrm{post}}_{l}$</td>
+                            <td>$C+n$</td>
+                            <td>$nC$</td>
+                        </tr>
+                        <tr>
+                            <td>$\mathcal{H}^{\mathrm{res}}_{l}$</td>
+                            <td>$nC+n^2$</td>
+                            <td>$nC$</td>
+                        </tr>
+                        <tr>
+                            <td>残差合并 (Residual Merge)</td>
+                            <td>$2nC$</td>
+                            <td>$nC$</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong>总 I/O</strong></td>
+                            <td>$\mathbf{(5n+1)C+n^2+2n}$</td>
+                            <td>$\mathbf{(3n+1)C+n^2+2n}$</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Focusing on the widely adopted pre-norm Transformer <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> architecture, we analyze the I/O patterns inherent to HC. <a href="#tab-2" class="cite-link">Table 2</a> summarizes the per token memory access overhead in a single residual layer introduced by the $n$-stream residual design. The analysis reveals that HC increases the memory access cost by a factor approximately proportional to $n$. This excessive I/O demand significantly degrades training throughput without the mitigation of fused kernels. Besides, since $\mathcal{H}^{\mathrm{pre}}_{l}$, $\mathcal{H}^{\mathrm{post}}_{l}$, and $\mathcal{H}^{\mathrm{res}}_{l}$ involve learnable parameters, their intermediate activations are required for backpropagation. This results in a substantial increase in the GPU memory footprint, often necessitating gradient checkpointing to maintain feasible memory usage. Furthermore, HC requires $n$-fold more communication cost in pipeline parallelism <a href="#ref-qi2024zero" class="cite-link">[28]</a>, leading to larger bubbles and decreasing the training throughput.</p>
+
+                <p class="p-zh">聚焦于被广泛采用的 Pre-norm Transformer <a href="#ref-vaswani2017attention" class="cite-link">[5]</a> 架构，我们分析了 HC 固有的 I/O 模式。<a href="#tab-2" class="cite-link">表 2</a> 汇总了由 $n$ 流残差设计在单层残差层中引入的每 token 内存访问开销。分析表明，HC 使内存访问成本约变为原来的 $n$ 倍。若不采用融合内核进行缓解，这种过高的 I/O 需求将严重降低训练吞吐量。此外，由于 $\mathcal{H}^{\mathrm{pre}}_{l}$、$\mathcal{H}^{\mathrm{post}}_{l}$ 和 $\mathcal{H}^{\mathrm{res}}_{l}$ 包含可学习参数，其中间激活值在反向传播中是必需的。这导致 GPU 的显存占用显著增加，通常需用梯度检查点来将其维持在可行范围内。此外，在流水线并行中，HC 需要 $n$ 倍的通信开销 <a href="#ref-qi2024zero" class="cite-link">[28]</a>，导致更大的气泡，并进一步降低训练吞吐量。</p>
+            </div>
+        </section>
+<!-- 4. 方法 -->
+        <section id="sec-4">
+            <h2>4. 方法 / Method</h2>
+            
+            <h3>4.1 流形约束超连接 / Manifold-Constrained Hyper-Connections</h3>
+            <div class="para-block">
+                <p class="p-en">Drawing inspiration from the identity mapping principle <a href="#ref-he2016identity" class="cite-link">[2]</a>, the core premise of <em>m</em>HC is to constrain the residual mapping $\mathcal{H}^{\mathrm{res}}_{l}$ onto a specific manifold. While the original identity mapping ensures stability by enforcing $\mathcal{H}^{\mathrm{res}}_{l} = \mathbf{I}$, it fundamentally precludes information exchange within the residual stream, which is critical for maximizing the potential of multi-stream architectures. Therefore, we propose projecting the residual mapping onto a manifold that simultaneously maintains the stability of signal propagation across layers and facilitates mutual interaction among residual streams to preserve the model's expressivity.</p>
+                <p class="p-zh">受恒等映射原理 <a href="#ref-he2016identity" class="cite-link">[2]</a> 的启发，<em>m</em>HC 的核心前提是将残差映射 $\mathcal{H}^{\mathrm{res}}_{l}$ 约束到特定的流形上。通过强制令 $\mathcal{H}^{\mathrm{res}}_{l} = \mathbf{I}$，原始恒等映射虽然保证了稳定性，但却从根本上阻止了残差流内的信息交换，而这种信息交换对多流架构潜力的最大化至关重要。因此，我们提出将残差映射投影到一个流形上，该流形既能在各层之间保持信号传播的稳定性，又能促进残差流之间的相互交互，以保持模型的表达能力。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To this end, we restrict $\mathcal{H}^{\mathrm{res}}_{l}$ to be a doubly stochastic matrix, which has non-negative entries where both the rows and columns sum to 1. Formally, let $\mathcal{M}^\mathrm{res}$ denote the manifold of doubly stochastic matrices (also known as the Birkhoff polytope). We constrain $\mathcal{H}^{\mathrm{res}}_{l}$ to $\mathcal{P}_{\mathcal{M}^\mathrm{res}}(\mathcal{H}^{\mathrm{res}}_{l})$, defined as:
+                $$\mathcal{P}_{\mathcal{M}^\mathrm{res}}(\mathcal{H}^{\mathrm{res}}_{l}) \coloneq \left\{ \mathcal{H}^{\mathrm{res}}_{l} \in \mathbb{R}^{n \times n} \mid \mathcal{H}^{\mathrm{res}}_{l}\mathbf{1}_n = \mathbf{1}_n, \ \mathbf{1}^\top_n\mathcal{H}^{\mathrm{res}}_{l} = \mathbf{1}^\top_n, \ \mathcal{H}^{\mathrm{res}}_{l} \geq 0 \right\}, \tag{6}$$
+                where $\mathbf{1}_n$ represents the $n$-dimensional vector of all ones.</p>
+
+                <p class="p-zh">为此，我们将 $\mathcal{H}^{\mathrm{res}}_{l}$ 限制为双随机矩阵，即矩阵元素非负，且每行和与每列和均为 1。形式化地，令 $\mathcal{M}^\mathrm{res}$ 表示双随机矩阵构成的流形（也称为 Birkhoff 多面体）。我们将 $\mathcal{H}^{\mathrm{res}}_{l}$ 约束为 $\mathcal{P}_{\mathcal{M}^\mathrm{res}}(\mathcal{H}^{\mathrm{res}}_{l})$，其定义如下：
+                $$\mathcal{P}_{\mathcal{M}^\mathrm{res}}(\mathcal{H}^{\mathrm{res}}_{l}) \coloneq \left\{ \mathcal{H}^{\mathrm{res}}_{l} \in \mathbb{R}^{n \times n} \mid \mathcal{H}^{\mathrm{res}}_{l}\mathbf{1}_n = \mathbf{1}_n, \ \mathbf{1}^\top_n\mathcal{H}^{\mathrm{res}}_{l} = \mathbf{1}^\top_n, \ \mathcal{H}^{\mathrm{res}}_{l} \geq 0 \right\}, \tag{6}$$
+                其中 $\mathbf{1}_n$ 表示元素全为 1 的 $n$ 维向量。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">It is worth noting that when $n=1$, the doubly stochastic condition degenerates to the scalar $1$, thereby recovering the original identity mapping. The choice of double stochasticity confers several rigorous theoretical properties beneficial for large-scale model training:</p>
+                <p class="p-zh">值得注意的是，当 $n=1$ 时，双随机条件退化为标量 $1$，恢复为了原始的恒等映射。选择双随机性带来了若干严谨的理论性质，这些性质有利于大规模模型训练：</p>
+            </div>
+
+            <div class="para-block" style="padding-left: 20px;">
+                <p class="p-en">
+                    <strong>1. Norm Preservation:</strong> The spectral norm of a doubly stochastic matrix is bounded by 1 (i.e., $\|\mathcal{H}^{\mathrm{res}}_{l}\|_2 \le 1$). This implies that the learnable mapping is non-expansive, effectively mitigating the gradient explosion problem.<br>
+                    <strong>2. Compositional Closure:</strong> The set of doubly stochastic matrices is closed under matrix multiplication. This ensures that the composite residual mapping across multiple layers, $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$, remains doubly stochastic, thereby preserving stability throughout the entire depth of the model.<br>
+                    <strong>3. Geometric Interpretation via the Birkhoff Polytope:</strong> The set $\mathcal{M}^\mathrm{res}$ forms the Birkhoff polytope, which is the convex hull of the set of permutation matrices. This provides a clear geometric interpretation: the residual mapping acts as a convex combination of permutations. Mathematically, the repeated application of such matrices tends to increase the mixing of information across streams monotonically, effectively functioning as a robust feature fusion mechanism.
+                </p>
+                <p class="p-zh">
+                    <strong>1. 范数保持：</strong> 双随机矩阵的谱范数被界定为 1（即 $\|\mathcal{H}^{\mathrm{res}}_{l}\|_2 \le 1$）。这意味着可学习映射是非扩张的，从而有效缓解了梯度爆炸问题。<br>
+                    <strong>2. 复合封闭性：</strong> 元素全为双随机矩阵的集合在矩阵乘法下封闭。这确保了跨多层的复合残差映射 $\prod_{i=1}^{L-l}\mathcal{H}_{L-i}^{\mathrm{res}}$ 仍然是双随机矩阵，进而保持模型在整个深度范围内的稳定性。<br>
+                    <strong>3. 通过 Birkhoff 多面体的几何解释：</strong> 集合 $\mathcal{M}^\mathrm{res}$ 构成了 Birkhoff 多面体，即置换矩阵集合的凸包。这提供了一个清晰的几何解释：残差映射等价于置换矩阵的凸组合。从数学上看，重复应用此类矩阵会单调地增加跨流信息的混合程度，从而起到稳健的特征融合机制的作用。
+                </p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Additionally, we impose non-negativity constraints on the input mappings $\mathcal{H}^{\mathrm{pre}}_{l}$ and output mappings $\mathcal{H}^{\mathrm{post}}_{l}$. This constraint prevents signal cancellation arising from the composition of positive and negative coefficients, which can also be considered as a special manifold projection.</p>
+                <p class="p-zh">此外，我们对输入映射 $\mathcal{H}^{\mathrm{pre}}_{l}$ 和输出映射 $\mathcal{H}^{\mathrm{post}}_{l}$ 施加非负性约束。该约束能够防止由正负系数组合引起的信号抵消，这也可以被视为一种特殊的流形投影。</p>
+            </div>
+
+            <h3>4.2 参数化与流形投影 / Parameterization and Manifold Projection</h3>
+            <div class="para-block">
+                <p class="p-en">In this section, we detail the calculation process of $\mathcal{H}^{\mathrm{pre}}_{l}, \mathcal{H}^{\mathrm{post}}_{l}, \text{and } \mathcal{H}^{\mathrm{res}}_{l}$ in <em>m</em>HC. Given the input hidden matrix $\mathbf{x}_l \in \mathbb{R}^{n \times C}$ at the $l$-th layer, we first flatten it into a vector $\vec{\mathbf{x}}_l = \text{vec}(\mathbf{x}_l) \in \mathbb{R}^{1\times nC}$ to preserve full context information. Then, we follow the original HC formulation to get the dynamic mappings and the static mappings as follows:
+                $$\begin{cases}
+                    \vec{\mathbf{x}}'_l = \text{RMSNorm}(\vec{\mathbf{x}}_l) \\
+                    \tilde{\mathcal{H}}^{\mathrm{pre}}_{l} = \alpha_l^\mathrm{pre} \cdot (\vec{\mathbf{x}}'_l\phi^\mathrm{pre}_l) + \mathbf{b}_l^\mathrm{pre} \\
+                    \tilde{\mathcal{H}}^{\mathrm{post}}_{l} = \alpha_l^\mathrm{post} \cdot (\vec{\mathbf{x}}'_l\phi^\mathrm{post}_l) + \mathbf{b}_l^\mathrm{post} \\
+                    \tilde{\mathcal{H}}^{\mathrm{res}}_{l} = \alpha_l^\mathrm{res} \cdot \text{mat}(\vec{\mathbf{x}}'_l\phi^\mathrm{res}_l) + \mathbf{b}_l^\mathrm{res},
+                \end{cases} \tag{7}$$
+                where $\phi^\mathrm{pre}_l, \phi^\mathrm{post}_l \in \mathbb{R}^{nC \times n}$ and $\phi^\mathrm{res}_l \in \mathbb{R}^{nC \times n^2}$ are linear projections for dynamic mappings and $\text{mat}(\cdot)$ is a reshape function from $\mathbb{R}^{1\times n^2}$ to $\mathbb{R}^{n\times n}$.</p>
+
+                <p class="p-zh">在本节中，我们将详述在 <em>m</em>HC 中计算 $\mathcal{H}^{\mathrm{pre}}_{l}$、$\mathcal{H}^{\mathrm{post}}_{l}$ 以及 $\mathcal{H}^{\mathrm{res}}_{l}$ 的过程。给定第 $l$ 层的输入隐藏矩阵 $\mathbf{x}_l \in \mathbb{R}^{n \times C}$，我们首先将其展平为向量 $\vec{\mathbf{x}}_l = \text{vec}(\mathbf{x}_l) \in \mathbb{R}^{1\times nC}$，以保留完整的上下文信息。随后，我们遵循原始的 HC 框架来计算动态映射和静态映射，具体如下：
+                $$\begin{cases}
+                    \vec{\mathbf{x}}'_l = \text{RMSNorm}(\vec{\mathbf{x}}_l) \\
+                    \tilde{\mathcal{H}}^{\mathrm{pre}}_{l} = \alpha_l^\mathrm{pre} \cdot (\vec{\mathbf{x}}'_l\phi^\mathrm{pre}_l) + \mathbf{b}_l^\mathrm{pre} \\
+                    \tilde{\mathcal{H}}^{\mathrm{post}}_{l} = \alpha_l^\mathrm{post} \cdot (\vec{\mathbf{x}}'_l\phi^\mathrm{post}_l) + \mathbf{b}_l^\mathrm{post} \\
+                    \tilde{\mathcal{H}}^{\mathrm{res}}_{l} = \alpha_l^\mathrm{res} \cdot \text{mat}(\vec{\mathbf{x}}'_l\phi^\mathrm{res}_l) + \mathbf{b}_l^\mathrm{res},
+                \end{cases} \tag{7}$$
+                其中 $\phi^\mathrm{pre}_l, \phi^\mathrm{post}_l \in \mathbb{R}^{nC \times n}$ 和 $\phi^\mathrm{res}_l \in \mathbb{R}^{nC \times n^2}$ 是动态映射的线性投影，$\text{mat}(\cdot)$ 是将 $\mathbb{R}^{1\times n^2}$ 重塑为 $\mathbb{R}^{n\times n}$ 的重塑函数。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Then, the final constrained mappings are obtained via:
+                $$\begin{cases}
+                    \mathcal{H}^{\mathrm{pre}}_{l} = \sigma(\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}) \\
+                    \mathcal{H}^{\mathrm{post}}_{l} = 2\sigma(\tilde{\mathcal{H}}^{\mathrm{post}}_{l}) \\
+                    \mathcal{H}^{\mathrm{res}}_{l} = \text{Sinkhorn-Knopp}(\tilde{\mathcal{H}}^{\mathrm{res}}_{l}),
+                \end{cases} \tag{8}$$
+                where $\sigma(\cdot)$ denotes the Sigmoid function. The $\text{Sinkhorn-Knopp}(\cdot)$ operator firstly makes all elements to be positive via an exponent operator and then conducts iterative normalization process that alternately rescales rows and columns to sum to 1. Specifically, given a positive matrix $\mathbf{M}^{(0)} = \exp(\tilde{\mathcal{H}}^{\mathrm{res}}_{l})$ as the start point, the normalization iteration proceeds as:
+                $$\mathbf{M}^{(t)} = \mathcal{T}_r\left(\mathcal{T}_c(\mathbf{M}^{(t-1)})\right), \tag{9}$$
+                where $\mathcal{T}_r$ and $\mathcal{T}_c$ denote row and column normalization, respectively. This process converges to a doubly stochastic matrix $\mathcal{H}^{\mathrm{res}}_{l}=\mathbf{M}^{(t_{\text{max}})}$ as $t_{\text{max}} \to \infty$. We choose $t_{\text{max}}=20$ as a practical value in our experiments.</p>
+
+                <p class="p-zh">然后，通过以下方式获得最终的约束映射：
+                $$\begin{cases}
+                    \mathcal{H}^{\mathrm{pre}}_{l} = \sigma(\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}) \\
+                    \mathcal{H}^{\mathrm{post}}_{l} = 2\sigma(\tilde{\mathcal{H}}^{\mathrm{post}}_{l}) \\
+                    \mathcal{H}^{\mathrm{res}}_{l} = \text{Sinkhorn-Knopp}(\tilde{\mathcal{H}}^{\mathrm{res}}_{l}),
+                \end{cases} \tag{8}$$
+                其中 $\sigma(\cdot)$ 表示 Sigmoid 函数。$\text{Sinkhorn-Knopp}(\cdot)$ 算子首先通过指数运算使所有元素变为正数，然后执行迭代归一化过程，交替地对行和列进行重新缩放，使其和均为 1。具体而言，给定正矩阵 $\mathbf{M}^{(0)} = \exp(\tilde{\mathcal{H}}^{\mathrm{res}}_{l})$ 作为起点，归一化迭代过程如下：
+                $$\mathbf{M}^{(t)} = \mathcal{T}_r\left(\mathcal{T}_c(\mathbf{M}^{(t-1)})\right), \tag{9}$$
+                其中 $\mathcal{T}_r$ 和 $\mathcal{T}_c$ 分别表示行归一化和列归一化。该过程收敛于一个双随机矩阵 $\mathcal{H}^{\mathrm{res}}_{l}=\mathbf{M}^{(t_{\text{max}})}$，当 $t_{\text{max}} \to \infty$ 时成立。在我们的实验中，我们选取 $t_{\text{max}}=20$ 作为实际使用的值。</p>
+            </div>
+
+            <h3>4.3 高效基础设施设计 / Efficient Infrastructure Design</h3>
+            <div class="para-block">
+                <p class="p-en">In this section, we detail the infrastructure design tailored for <em>m</em>HC. Through rigorous optimization, we implement <em>m</em>HC (with $n = 4$) in large-scale models with a marginal training overhead of only 6.7%.</p>
+                <p class="p-zh">在本节中，我们将详述为 <em>m</em>HC 量身定制的基础设施设计。通过严格优化，我们在大规模模型中实现了 <em>m</em>HC（$n = 4$），其训练开销仅为 6.7%。</p>
+            </div>
+
+            <h4>4.3.1 内核融合 / Kernel Fusion</h4>
+            <div class="para-block">
+                <p class="p-en">Observing that RMSNorm in <em>m</em>HC imposes significant latency when operating on the high-dimensional hidden state $\vec{\mathbf{x}}_l \in \mathbb{R}^{1\times nC}$, we reorder the dividing-by-norm operation to follow the matrix multiplication. This optimization maintains mathematical equivalence while improving efficiency. Furthermore, we employ mixed-precision strategies to maximize numerical accuracy without compromising speed, and fuse multiple operations with shared memory access into unified compute kernels to reduce memory bandwidth bottlenecks. Based on the inputs and parameters detailed in Eq. (10) to (19), we implement three specialized <em>m</em>HC kernels to compute $\mathcal{H}^{\mathrm{pre}}_{l}$, $\mathcal{H}^{\mathrm{post}}_{l}$, and $\mathcal{H}^{\mathrm{res}}_{l}$. In these kernels, the biases and linear projections are consolidated into $\mathbf{b}_l$ and $\phi_l$, and the RMSNorm weight is also absorbed in $\phi_l$.</p>
+
+                <p class="p-zh">我们注意到，<em>m</em>HC 中的 RMSNorm 在对高维隐藏状态 $\vec{\mathbf{x}}_l \in \mathbb{R}^{1\times nC}$ 进行操作时会产生较大的延迟，因此我们将除以范数的操作重新调整到矩阵乘法之后。这一优化在保持数学等价性的同时提高了效率。此外，我们采用混合精度策略，在不牺牲速度的前提下尽可能保证数值精度，并将具有共享内存访问的多个操作融合到统一的计算内核中，以减少内存带宽瓶颈。基于式 (10) 至 (19) 中详述的输入和参数，我们实现了三个专门的 <em>m</em>HC 内核来计算 $\mathcal{H}^{\mathrm{pre}}_{l}$、$\mathcal{H}^{\mathrm{post}}_{l}$ 和 $\mathcal{H}^{\mathrm{res}}_{l}$。在这些内核中，偏置和线性投影被合并到 $\mathbf{b}_l$ 和 $\phi_l$ 中，RMSNorm 的权重也被吸收到 $\phi_l$ 中。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">$$\begin{aligned}
+                    \phi_l &: \text{tfloat32} && [nC, n^2+2n] \tag{10} \\
+                    \vec{\mathbf{x}}_l &: \text{bfloat16} && [1, nC] \tag{11} \\
+                    \alpha_l^\mathrm{pre}, \alpha_l^\mathrm{post}, \alpha_l^\mathrm{res} &: \text{float32} && \text{Scalars} \tag{12} \\
+                    \mathbf{b}_l &: \text{float32} && [1, n^2+2n] \tag{13} \\
+                    \left[\tilde{\tilde{\mathcal{H}}}^{\mathrm{pre}}_{l}, \tilde{\tilde{\mathcal{H}}}^{\mathrm{post}}_{l}, \tilde{\tilde{\mathcal{H}}}^{\mathrm{res}}_{l}\right] &: \text{float32} && = \vec{\mathbf{x}}_l\phi_l \tag{14} \\
+                    r &: \text{float32} && = \left\|\vec{\mathbf{x}}_l\right\|_2 / \sqrt{nC} \tag{15} \\
+                    \left[\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}, \tilde{\mathcal{H}}^{\mathrm{post}}_{l}, \tilde{\mathcal{H}}^{\mathrm{res}}_{l}\right] &: \text{float32} && = 1/r \left[\alpha_l^\mathrm{pre}\tilde{\tilde{\mathcal{H}}}^{\mathrm{pre}}_{l}, \alpha_l^\mathrm{post}\tilde{\tilde{\mathcal{H}}}^{\mathrm{post}}_{l}, \alpha_l^\mathrm{res}\tilde{\tilde{\mathcal{H}}}^{\mathrm{res}}_{l}\right] + \mathbf{b}_l \tag{16} \\
+                    \mathcal{H}^{\mathrm{pre}}_{l} &: \text{float32} && = \sigma\left(\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}\right) \tag{17} \\
+                    \mathcal{H}^{\mathrm{post}}_{l} &: \text{float32} && = 2\sigma\left(\tilde{\mathcal{H}}^{\mathrm{post}}_{l}\right) \tag{18} \\
+                    \mathcal{H}^{\mathrm{res}}_{l} &: \text{float32} && = \text{Sinkhorn-Knopp}\left(\tilde{\mathcal{H}}^{\mathrm{res}}_{l}\right) \tag{19}
+                \end{aligned}$$</p>
+                <p class="p-zh">$$\begin{aligned}
+                    \phi_l &: \text{tfloat32} && [nC, n^2+2n] \tag{10} \\
+                    \vec{\mathbf{x}}_l &: \text{bfloat16} && [1, nC] \tag{11} \\
+                    \alpha_l^\mathrm{pre}, \alpha_l^\mathrm{post}, \alpha_l^\mathrm{res} &: \text{float32} && \text{标量} \tag{12} \\
+                    \mathbf{b}_l &: \text{float32} && [1, n^2+2n] \tag{13} \\
+                    \left[\tilde{\tilde{\mathcal{H}}}^{\mathrm{pre}}_{l}, \tilde{\tilde{\mathcal{H}}}^{\mathrm{post}}_{l}, \tilde{\tilde{\mathcal{H}}}^{\mathrm{res}}_{l}\right] &: \text{float32} && = \vec{\mathbf{x}}_l\phi_l \tag{14} \\
+                    r &: \text{float32} && = \left\|\vec{\mathbf{x}}_l\right\|_2 / \sqrt{nC} \tag{15} \\
+                    \left[\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}, \tilde{\mathcal{H}}^{\mathrm{post}}_{l}, \tilde{\mathcal{H}}^{\mathrm{res}}_{l}\right] &: \text{float32} && = 1/r \left[\alpha_l^\mathrm{pre}\tilde{\tilde{\mathcal{H}}}^{\mathrm{pre}}_{l}, \alpha_l^\mathrm{post}\tilde{\tilde{\mathcal{H}}}^{\mathrm{post}}_{l}, \alpha_l^\mathrm{res}\tilde{\tilde{\mathcal{H}}}^{\mathrm{res}}_{l}\right] + \mathbf{b}_l \tag{16} \\
+                    \mathcal{H}^{\mathrm{pre}}_{l} &: \text{float32} && = \sigma\left(\tilde{\mathcal{H}}^{\mathrm{pre}}_{l}\right) \tag{17} \\
+                    \mathcal{H}^{\mathrm{post}}_{l} &: \text{float32} && = 2\sigma\left(\tilde{\mathcal{H}}^{\mathrm{post}}_{l}\right) \tag{18} \\
+                    \mathcal{H}^{\mathrm{res}}_{l} &: \text{float32} && = \text{Sinkhorn-Knopp}\left(\tilde{\mathcal{H}}^{\mathrm{res}}_{l}\right) \tag{19}
+                \end{aligned}$$</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Using the coefficients derived from the aforementioned kernels, we introduce two additional kernels to apply these mappings: one for $\mathcal{F}_{\mathrm{pre}}\coloneq \mathcal{H}^{\mathrm{pre}}_{l}\mathbf{x}_l$ and another for $\mathcal{F}_{\mathrm{post,res}}\coloneq \mathcal{H}^{\mathrm{res}}_{l}\mathbf{x}_l+\mathcal{H}_{l}^{\mathrm{post}\, \top}\mathcal{F}(\cdot,\cdot)$. Through fusing the application of $\mathcal{H}^{\mathrm{post}}_{l}$ and $\mathcal{H}^{\mathrm{res}}_{l}$ with residual merging, we reduce the number of elements read from $(3n+1)C$ to $(n+1)C$ and the number of elements written from $3nC$ to $nC$ for this kernel. We efficiently implement the majority of kernels (excluding Eq. 14 to 15) using TileLang <a href="#ref-wang2025tilelang" class="cite-link">[25]</a>. This framework streamlines the implementation of kernels with complex calculation process and allows us to fully utilize the memory bandwidth with minimal engineering effort.</p>
+
+                <p class="p-zh">利用上述内核得到的系数，我们引入了两个额外的内核来应用这些映射：一个用于 $\mathcal{F}_{\mathrm{pre}}\coloneq \mathcal{H}^{\mathrm{pre}}_{l}\mathbf{x}_l$，另一个用于 $\mathcal{F}_{\mathrm{post,res}}\coloneq \mathcal{H}^{\mathrm{res}}_{l}\mathbf{x}_l+\mathcal{H}_{l}^{\mathrm{post}\, \top}\mathcal{F}(\cdot,\cdot)$。通过将 $\mathcal{H}^{\mathrm{post}}_{l}$ 和 $\mathcal{H}^{\mathrm{res}}_{l}$ 的应用与残差合并相融合，我们将该内核的读取元素数从 $(3n+1)C$ 降至 $(n+1)C$，写入元素数从 $3nC$ 降至 $nC$。我们高效地实现了大部分内核（除式 14 至 15 外），使用的工具是 TileLang <a href="#ref-wang2025tilelang" class="cite-link">[25]</a>。该框架简化了具有复杂计算过程的内核实现，并使我们能以最少的工程投入来充分利用内存带宽。</p>
+            </div>
+
+            <h4>4.3.2 重计算 / Recomputing</h4>
+            <div class="para-block">
+                <p class="p-en">The $n$-stream residual design introduces substantial memory overhead during training. To mitigate this, we discard the intermediate activations of the <em>m</em>HC kernels after the forward pass and recompute them on-the-fly in the backward pass, through re-executing the <em>m</em>HC kernels without the heavy layer function $\mathcal{F}$. Consequently, for a block of $L_r$ consecutive layers, we need only store the input $\mathbf{x}_{l_0}$ to the first layer. Excluding lightweight coefficients while accounting for the pre-norm within $\mathcal{F}$, <a href="#tab-3" class="cite-link">Table 3</a> summarizes the intermediate activations preserved for the backward pass.</p>
+
+                <p class="p-zh">$n$ 流残差设计在训练过程中引入了大量的显存开销。为缓解这一问题，我们在前向传播后丢弃 <em>m</em>HC 内核的中间激活值，并在反向传播中通过重新执行 <em>m</em>HC 内核（不包含计算量较大的层函数 $\mathcal{F}$）来即时重新计算它们。因此，对于连续的 $L_r$ 层块，我们只需存储第一层的输入 $\mathbf{x}_{l_0}$。在排除轻量级系数、并计入 $\mathcal{F}$ 内部前置归一化的情况下，<a href="#tab-3" class="cite-link">表 3</a> 汇总了为反向传播保留的中间激活值。</p>
+            </div>
+
+            <!-- 表 3 -->
+            <div class="table-wrapper" id="tab-3">
+                <div class="table-caption">
+                    <span class="p-en"><strong>Table 3 | Stored and Recomputed Intermediate Activations.</strong> We list per token activation preserved for the backward pass and the transient activation recomputed in $L_r$ consecutive layers. Layer $l_0$ represents the first layer in $L_r$ layers and layer $l$ is in $[l_0, l_0+L_r-1]$.</span>
+                    <span class="p-zh"><strong>表 3 | 存储与重计算的中间激活值。</strong> 我们列出了为反向传播所保留的每个 token 的激活值，以及在 $L_r$ 个连续层中临时重算的激活值。层 $l_0$ 代表 $L_r$ 层中的第一层，层 $l$ 的范围为 $[l_0, l_0+L_r-1]$。</span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>激活值 (Activations)</th>
+                            <th>$\mathbf{x}_{l_0}$</th>
+                            <th>$\mathcal{F}(\mathcal{H}^{\mathrm{pre}}_{l}\mathbf{x}_l, \mathcal{W}_l)$</th>
+                            <th>$\mathbf{x}_{l}$</th>
+                            <th>$\mathcal{H}^{\mathrm{pre}}_{l}\mathbf{x}_l$</th>
+                            <th>$\text{RMSNorm}(\mathcal{H}^{\mathrm{pre}}_{l}\mathbf{x}_l)$</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>大小 (元素数)</strong></td>
+                            <td>$nC$</td>
+                            <td>$C$</td>
+                            <td>$nC$</td>
+                            <td>$C$</td>
+                            <td>$C$</td>
+                        </tr>
+                        <tr>
+                            <td><strong>存储方式</strong></td>
+                            <td>每 $L_r$ 层</td>
+                            <td>每层</td>
+                            <td colspan="3">瞬态（位于 $L_r$ 层内）</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Since <em>m</em>HC kernels recomputation is performed for blocks of $L_r$ consecutive layers, given a total of $L$ layers, we must persistently store the first layer input $\mathbf{x}_{l_0}$ for all $\lceil\tfrac{L}{L_r}\rceil$ blocks for the backward pass. In addition to this resident memory, the recomputation process introduces a transient memory overhead of $(n+2)C\times L_r$ elements for the active block, which determines the peak memory usage during backpropagation. Consequently, we determine the optimal block size $L_r^*$ by minimizing the total memory footprint corresponded to $L_r$:
+                $$L_r^* = \arg\min_{L_r} \left[ nC\times \left\lceil\frac{L}{L_r}\right\rceil + (n+2)C\times L_r \right] \approx \sqrt{\frac{nL}{n+2}}. \tag{20}$$
+                Furthermore, pipeline parallelism in large-scale training imposes a constraint: recomputation blocks must not cross pipeline stage boundaries. Observing that the theoretical optimum $L_r^*$ typically aligns with the number of layers per pipeline stage, we choose to synchronize the recomputation boundaries with the pipeline stages.</p>
+
+                <p class="p-zh">由于 <em>m</em>HC 内核的重计算以连续的 $L_r$ 个层为一块进行分块执行，因此对于总层数为 $L$ 的模型，反向传播时需要为每个块保存其第一层的输入 $\mathbf{x}_{l_0}$，共需保存 $\lceil L/L_r \rceil$ 个这样的输入。除了这部分驻留内存外，重计算过程还会为当前活动块引入 $(n+2)C\times L_r$ 个元素的瞬态内存开销，而该开销决定了反向传播过程中的峰值显存用量。因此，我们通过最小化与 $L_r$ 对应的总显存占用来确定最优块大小 $L_r^*$：
+                $$L_r^* = \arg\min_{L_r} \left[ nC\times \left\lceil\frac{L}{L_r}\right\rceil + (n+2)C\times L_r \right] \approx \sqrt{\frac{nL}{n+2}}. \tag{20}$$
+                此外，大规模训练中的流水线并行施加了一个约束：重计算块不得跨越流水线阶段的边界。我们观察到理论最优值 $L_r^*$ 通常与每个流水线阶段的层数一致，因此选择将重计算边界与流水线阶段同步。</p>
+            </div>
+
+            <h4>4.3.3 DualPipe 中的通信重叠 / Overlapping Communication in DualPipe</h4>
+            <div class="para-block">
+                <p class="p-en">In large-scale training, pipeline parallelism is the standard practice for mitigating parameter and gradient memory footprints. Specifically, we adopt the DualPipe schedule <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a>, which effectively overlaps scale-out interconnected communication traffic, such as those in expert and pipeline parallelism. However, compared to the single-stream design, the proposed $n$-stream residual in <em>m</em>HC incurs substantial communication latency across pipeline stages. Furthermore, at stage boundaries, the recomputation of <em>m</em>HC kernels for all $L_r$ layers introduces non-negligible computational overhead. To address these bottlenecks, we extend the DualPipe schedule (see <a href="#fig-4" class="cite-link">Fig. 4</a>) to facilitate improved overlapping of communication and computation at pipeline stage boundaries.</p>
+
+                <p class="p-zh">在大规模训练中，流水线并行是缓解参数显存占用和梯度显存占用的标准做法。具体来说，我们采用了 DualPipe <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> 调度策略，它能够有效重叠横向扩展互联通信流量，例如专家并行和流水线并行中的通信。然而，与单流设计相比，<em>m</em>HC 中提出的 $n$ 流残差会在流水线阶段之间带来显著的通信延迟。此外，在阶段边界处，对所有 $L_r$ 层进行 <em>m</em>HC 内核重计算会带来不可忽视的计算开销。为解决这些瓶颈，我们扩展了 DualPipe 调度策略（见 <a href="#fig-4" class="cite-link">图 4</a>），以在流水线阶段边界处实现更好的通信与计算重叠。</p>
+            </div>
+
+            <!-- 图 4 -->
+            <div class="figure-card" id="fig-4">
+                <img class="paper-img" 
+                     data-src-en="figures/pipeline_crop-1.png" 
+                     data-src-zh="figures/pipeline_crop_cn.png" 
+                     src="figures/pipeline_crop_cn.png" 
+                     alt="图 4：DualPipe 中的通信重叠">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-4')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 4 | Communication-Computation Overlapping for <em>m</em>HC.</strong> We extend the DualPipe schedule to handle the overhead introduced by <em>m</em>HC. Lengths of each block are illustrative only and do not represent actual duration. (F), (B), (W) refers to forward pass, backward pass, weight gradient computation, respectively. $\mathcal{F}^{\mathrm{A}}$ and $\mathcal{F}^{\mathrm{M}}$ represents kernels corresponded to Attention and MLP, respectively.</span>
+                    <span class="p-zh"><strong>图 4 | <em>m</em>HC 的通信与计算重叠。</strong> 我们对 DualPipe 调度策略进行了扩展，以应对 <em>m</em>HC 引入的额外开销。各块的长度仅为示意，不代表实际持续时间。（F）、（B）、（W）分别表示前向传播、反向传播和权重梯度的计算。$\mathcal{F}^{\mathrm{A}}$ 和 $\mathcal{F}^{\mathrm{M}}$ 分别表示注意力（Attention）和 MLP 对应的内核。</span>
+                </figcaption>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Notably, to prevent blocking the communication stream, we execute the $\mathcal{F}_{\mathrm{post,res}}$ kernels of MLP (i.e. FFN) layers on a dedicated high-priority compute stream. We further refrain from employing persistent kernels for long-running operations in attention layers, thereby preventing extended stalls. This design enables the preemption of overlapped attention computations, allowing for flexible scheduling while maintaining high utilization of the compute device's processing units. Furthermore, the recomputation process is decoupled from pipeline communication dependencies, as the initial activation of each stage $\mathbf{x}_{l_0}$ is already cached locally.</p>
+
+                <p class="p-zh">值得注意的是，为防止阻塞通信流，我们在专用的高优先级计算流上执行 MLP（即 FFN）层的 $\mathcal{F}_{\mathrm{post,res}}$ 内核。我们进一步避免在注意力层中对长时间运行的操作使用持久内核，以防止出现长时间的停顿。这一设计使重叠的注意力计算可被抢占，在保持计算设备处理单元高利用率的同时实现灵活的调度。此外，重计算过程与流水线通信解耦，因为每个阶段的初始激活值 $\mathbf{x}_{l_0}$ 已在本地缓存。</p>
+            </div>
+        </section>
+
+        <!-- 5. 实验 -->
+        <section id="sec-5">
+            <h2>5. 实验 / Experiments</h2>
+            
+            <h3>5.1 实验设置 / Experimental Setup</h3>
+            <div class="para-block">
+                <p class="p-en">We validate the proposed method via language model pre-training, conducting a comparative analysis between the baseline, HC, and our proposed <em>m</em>HC. Utilizing MoE architectures inspired by DeepSeek-V3 <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a>, we train four distinct model variants to cover different evaluation regimes. Specifically, the expansion rate $n$ for both HC and <em>m</em>HC is set to 4. Our primary focus is a 27B model trained with a dataset size proportional to its parameters, which serves as the subject for our system-level main results. Expanding on this, we analyze the compute scaling behavior by incorporating smaller 3B and 9B models trained with proportional data, which allows us to observe performance trends across varying compute. Additionally, to specifically investigate the token scaling behavior, we train a separate 3B model on a fixed corpus of 1 trillion tokens. Detailed model configurations and training hyper-parameters are provided in <a href="#tab-model-specs" class="cite-link">Appendix A.1</a>.</p>
+
+                <p class="p-zh">我们通过语言模型预训练来验证所提出的方法，在基线模型、HC 和我们提出的 <em>m</em>HC 之间进行了对比分析。我们采用受 DeepSeek-V3 <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> 启发的 MoE 架构，训练了四个不同的模型变体，以覆盖不同的评估场景。具体而言，HC 和 <em>m</em>HC 的扩展率 $n$ 均设为 4。我们主要关注一个 27B 的模型，其训练数据与参数量成比例，作为我们系统级主要结果的实验对象。在此基础上，我们通过纳入更小的 3B 和 9B 模型（同样使用成比例的数据进行训练）来分析计算扩展行为，从而观察不同计算量下的性能趋势。此外，为了专门研究 token 扩展行为，我们使用固定的 1 万亿 token 语料训练了一个独立的 3B 模型。详细的模型配置和训练超参数见 <a href="#tab-model-specs" class="cite-link">附录 A.1</a>。</p>
+            </div>
+
+            <h3>5.2 主要结果 / Main Results</h3>
+            <!-- 图 5 -->
+            <div class="figure-card" id="fig-5">
+                <img class="paper-img" 
+                     data-src-en="figures/27b_loss_grad_all-1.png" 
+                     data-src-zh="figures/27b_loss_grad_all_cn.png" 
+                     src="figures/27b_loss_grad_all_cn.png" 
+                     alt="图 5：mHC 的训练稳定性">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-5')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 5 | Training Stability of Manifold-Constrained Hyper-Connections (<em>m</em>HC).</strong> This figure illustrates (a) the absolute training loss gap of <em>m</em>HC and HC relative to the baseline, and (b) the gradient norm of the three methods. All experiments utilize the 27B model. The results demonstrate that <em>m</em>HC exhibits improved stability in terms of both loss and gradient norm.</span>
+                    <span class="p-zh"><strong>图 5 | 流形约束超连接（<em>m</em>HC）的训练稳定性。</strong> 该图展示了（a）<em>m</em>HC 和 HC 相对于基线的绝对训练损失差距，以及（b）三种方法的梯度范数。所有实验均使用 27B 模型。结果表明，<em>m</em>HC 在损失和梯度范数两方面均表现出更好的稳定性。</span>
+                </figcaption>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">We begin by examining the training stability and convergence of the 27B models. As illustrated in <a href="#fig-5" class="cite-link">Fig. 5(a)</a>, <em>m</em>HC effectively mitigates the training instability observed in HC, achieving a final loss reduction of 0.021 compared to the baseline. This improved stability is further corroborated by the gradient norm analysis in <a href="#fig-5" class="cite-link">Fig. 5(b)</a>, where <em>m</em>HC exhibits significantly better behavior than HC, maintaining a stable profile comparable to the baseline.</p>
+
+                <p class="p-zh">我们首先考察 27B 模型的训练稳定性和收敛性。如图 <a href="#fig-5" class="cite-link">图 5(a)</a> 所示，<em>m</em>HC 相比基线模型最终损失降低了 0.021，有效缓解了 HC 中观察到的训练不稳定问题。图 <a href="#fig-5" class="cite-link">图 5(b)</a> 中的梯度范数分析进一步印证了这种稳定性的改善，<em>m</em>HC 在其中的表现明显优于 HC，并保持了与基线相当的稳定曲线。</p>
+            </div>
+
+            <!-- 表 4 -->
+            <div class="table-wrapper" id="tab-4">
+                <div class="table-caption">
+                    <span class="p-en"><strong>Table 4 | System-level Benchmark Results for 27B Models.</strong> This table compares the zero-shot and few-shot performance of the Baseline, HC, and <em>m</em>HC across 8 diverse downstream benchmarks. <em>m</em>HC consistently outperforms the Baseline and surpasses HC on the majority of benchmarks, demonstrating its effectiveness in large-scale pre-training.</span>
+                    <span class="p-zh"><strong>表 4 | 27B 模型的系统级基准测试结果。</strong> 该表格对比了基线模型、HC 和 <em>m</em>HC 在 8 个不同下游基准测试中的零样本和少样本性能。<em>m</em>HC 在所有基准测试中均持续优于基线模型，并在大多数基准测试中超越了 HC，证明了其在大规模预训练中的有效性。</span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>基准测试 (Benchmark)<br>（指标 Metric）</th>
+                            <th>BBH<br>(EM)</th>
+                            <th>DROP<br>(F1)</th>
+                            <th>GSM8K<br>(EM)</th>
+                            <th>HellaSwag<br>(Acc.)</th>
+                            <th>MATH<br>(EM)</th>
+                            <th>MMLU<br>(Acc.)</th>
+                            <th>PIQA<br>(Acc.)</th>
+                            <th>TriviaQA<br>(EM)</th>
+                        </tr>
+                        <tr>
+                            <th>示例数 (# Shots)</th>
+                            <th>3-shot</th>
+                            <th>3-shot</th>
+                            <th>8-shot</th>
+                            <th>10-shot</th>
+                            <th>4-shot</th>
+                            <th>5-shot</th>
+                            <th>0-shot</th>
+                            <th>5-shot</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>27B 基线模型 (Baseline)</strong></td>
+                            <td>43.8</td>
+                            <td>47.0</td>
+                            <td>46.7</td>
+                            <td>73.7</td>
+                            <td>22.0</td>
+                            <td>59.0</td>
+                            <td>78.5</td>
+                            <td>54.3</td>
+                        </tr>
+                        <tr>
+                            <td><strong>27B w/ HC</strong></td>
+                            <td>48.9</td>
+                            <td>51.6</td>
+                            <td>53.2</td>
+                            <td>74.3</td>
+                            <td><strong>26.4</strong></td>
+                            <td>63.0</td>
+                            <td>79.9</td>
+                            <td>56.3</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong>27B w/ <em>m</em>HC（本文）</strong></td>
+                            <td><strong>51.0</strong></td>
+                            <td><strong>53.9</strong></td>
+                            <td><strong>53.8</strong></td>
+                            <td><strong>74.7</strong></td>
+                            <td>26.0</td>
+                            <td><strong>63.4</strong></td>
+                            <td><strong>80.5</strong></td>
+                            <td><strong>57.6</strong></td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en"><a href="#tab-4" class="cite-link">Table 4</a> presents the downstream performance across a diverse set of benchmarks <a href="#ref-mmlu" class="cite-link">[37]</a>, <a href="#ref-gsm8k" class="cite-link">[40]</a>, <a href="#ref-hellaswag" class="cite-link">[41]</a>, <a href="#ref-hendrycks2021measuring" class="cite-link">[43]</a>, <a href="#ref-piqa" class="cite-link">[42]</a>, <a href="#ref-joshi-etal-2017-triviaqa" class="cite-link">[44]</a>. <em>m</em>HC yields comprehensive improvements, consistently outperforming the baseline and surpassing HC on the majority of tasks. Notably, compared to HC, <em>m</em>HC further enhances the model's reasoning capabilities, delivering performance gains of 2.1% on BBH <a href="#ref-bbh" class="cite-link">[38]</a> and 2.3% on DROP <a href="#ref-drop" class="cite-link">[39]</a>.</p>
+
+                <p class="p-zh"><a href="#tab-4" class="cite-link">表 4</a> 展示了其在多个不同基准测试上的下游性能。<em>m</em>HC 带来了全面的性能提升。它在所有任务上持续优于基线模型，并在大多数任务上超越了 HC。值得注意的是，与 HC 相比，<em>m</em>HC 在 BBH <a href="#ref-bbh" class="cite-link">[38]</a> 上带来了 2.1% 的性能提升，在 DROP <a href="#ref-drop" class="cite-link">[39]</a> 上带来了 2.3% 的提升，进一步增强了模型的推理能力。</p>
+            </div>
+
+            <h3>5.3 扩展性实验 / Scaling Experiments</h3>
+            <!-- 图 6 -->
+            <div class="figure-card" id="fig-6">
+                <img class="paper-img" 
+                     data-src-en="figures/scaling_curve-1.png" 
+                     data-src-zh="figures/scaling_curve_cn.png" 
+                     src="figures/scaling_curve_cn.png" 
+                     alt="图 6：mHC 与基线模型的扩展性对比">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-6')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 6 | Scaling properties of <em>m</em>HC compared to the Baseline.</strong> <strong>(a) Compute Scaling Curve.</strong> Solid lines depict the performance gap across different compute budgets. Each point represents a specific compute-optimal configuration of model size and dataset size, scaling from 3B and 9B to 27B parameters. <strong>(b) Token Scaling Curve.</strong> Trajectory of the 3B model during training. Each point represents the model's performance at different training tokens.</span>
+                    <span class="p-zh"><strong>图 6 | <em>m</em>HC 与基线模型的扩展性对比。</strong> <strong>(a) 计算扩展曲线。</strong> 实线描绘了不同计算预算下的性能差距。每个点代表一个特定的计算最优配置（模型大小与数据集大小的组合），参数量从 3B、9B 扩展到 27B。<strong>(b) Token 扩展曲线。</strong> 3B 模型在训练过程中的性能轨迹。每个点代表模型在不同训练 token 数量下的性能。</span>
+                </figcaption>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">To assess the scalability of our approach, we report the relative loss improvement of <em>m</em>HC against the baseline across different scales. In <a href="#fig-6" class="cite-link">Fig. 6(a)</a>, we plot the compute scaling curve spanning 3B, 9B, and 27B parameters. The trajectory indicates that the performance advantage is robustly maintained even at higher computational budgets, showing only marginal attenuation. Furthermore, we examine the within-run dynamics in <a href="#fig-6" class="cite-link">Fig. 6(b)</a>, which presents the token scaling curve for the 3B model. Collectively, these findings validate the effectiveness of <em>m</em>HC in large-scale scenarios. This conclusion is further corroborated by our in-house large-scale training experiments.</p>
+
+                <p class="p-zh">为了评估我们方法的可扩展性，我们报告了 <em>m</em>HC 在不同规模下相对于基线模型的相对损失改善。在 <a href="#fig-6" class="cite-link">图 6(a)</a> 中，我们绘制了涵盖 3B、9B 和 27B 参数量的计算扩展曲线。该轨迹表明，即使计算预算更高，其性能优势也依然保持稳健，仅出现轻微的衰减。此外，我们在 <a href="#fig-6" class="cite-link">图 6(b)</a> 中考察了训练过程中的动态变化，该图展示了 3B 模型的 token 扩展曲线。综合来看，这些发现验证了 <em>m</em>HC 在大规模场景中的有效性。该结论在我们内部的大规模训练实验中得到了进一步印证。</p>
+            </div>
+
+            <h3>5.4 稳定性分析 / Stability Analysis</h3>
+            <!-- 图 7 -->
+            <div class="figure-card" id="fig-7">
+                <img class="paper-img" 
+                     data-src-en="figures/27b_mhc_forward_backward_gain-1.png" 
+                     data-src-zh="figures/27b_mhc_forward_backward_gain_cn.png" 
+                     src="figures/27b_mhc_forward_backward_gain_cn.png" 
+                     alt="图 7：mHC 的传播稳定性">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-7')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 7 | Propagation Stability of Manifold-Constrained Hyper-Connections (<em>m</em>HC).</strong> This figure illustrates the propagation dynamics of (a) the single-layer mapping $\mathcal{P}_{\mathcal{M}^{\mathrm{res}}}(\mathcal{H}^{\mathrm{res}}_l)$ and (b) the composite mapping $\prod_{i=1}^{L-l}\mathcal{P}_{\mathcal{M}^{\mathrm{res}}}(\mathcal{H}_{L-i}^{\mathrm{res}})$ within the 27B model. The results demonstrate that <em>m</em>HC significantly enhances propagation stability compared to HC.</span>
+                    <span class="p-zh"><strong>图 7 | 流形约束超连接（<em>m</em>HC）的传播稳定性。</strong> 该图展示了 27B 模型中（a）单层映射 $\mathcal{P}_{\mathcal{M}^{\mathrm{res}}}(\mathcal{H}^{\mathrm{res}}_l)$ 和（b）复合映射 $\prod_{i=1}^{L-l}\mathcal{P}_{\mathcal{M}^{\mathrm{res}}}(\mathcal{H}_{L-i}^{\mathrm{res}})$ 的传播动态。结果表明，与 HC 相比，<em>m</em>HC 显著增强了传播稳定性。</span>
+                </figcaption>
+            </div>
+
+            <!-- 图 8 -->
+            <div class="figure-card" id="fig-8">
+                <img class="paper-img" 
+                     data-src-en="figures/27b_hc_mhc_heatmap-1.png" 
+                     data-src-zh="figures/27b_hc_mhc_heatmap_cn.png" 
+                     src="figures/27b_hc_mhc_heatmap_cn.png" 
+                     alt="图 8：可学习映射的可视化热力图">
+                <br>
+                <button class="img-swap-btn" onclick="toggleImage('fig-8')">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16V4m0 0L3 8m4-4l4 4m6 0v12m0 0l4-4m-4 4l-4-4"/></svg>
+                    切换图像语言 (中文 / English)
+                </button>
+                <figcaption>
+                    <span class="p-en"><strong>Figure 8 | Visualizations of Learnable Mappings.</strong> This figure displays representative single-layer and composite mappings for HC (first row) and <em>m</em>HC (second row). Each matrix is computed by averaging over all tokens within a selected sequence. The labels annotated along the y-axis and x-axis indicate the forward signal gain (row sum) and the backward gradient gain (column sum), respectively.</span>
+                    <span class="p-zh"><strong>图 8 | 可学习映射的可视化。</strong> 该图展示了 HC（第一行）和 <em>m</em>HC（第二行）的代表性单层映射和复合映射。每个矩阵通过对选定序列中所有 token 取平均得到。沿 y 轴和 x 轴标注的标签分别表示前向信号增益（行和）和反向梯度增益（列和）。</span>
+                </figcaption>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">Similar to <a href="#fig-3" class="cite-link">Fig. 3</a>, <a href="#fig-7" class="cite-link">Fig. 7</a> illustrates the propagation stability of <em>m</em>HC. Ideally, the single-layer mapping satisfies the doubly stochastic constraint, implying that both the forward signal gain and the backward gradient gain should equal to 1. However, practice implementations utilizing the Sinkhorn-Knopp algorithm must limit the number of iterations to achieve computational efficiency. In our settings, we use 20 iterations to obtain an approximate solution. Consequently, as shown in <a href="#fig-7" class="cite-link">Fig. 7(a)</a>, the backward gradient gain deviates slightly from 1. In the composite case shown in <a href="#fig-7" class="cite-link">Fig. 7(b)</a>, the deviation increases but remains bounded, reaching a maximum value of approximately 1.6. Notably, compared to the maximum gain magnitude of nearly 3000 in HC, <em>m</em>HC significantly reduces it by three orders of magnitude. These results demonstrate that <em>m</em>HC significantly enhances propagation stability compared to HC, ensuring stable forward signal and backward gradient flows. Additionally, <a href="#fig-8" class="cite-link">Fig. 8</a> displays representative mappings. We observe that for HC, when the maximum gain is large, other values also tend to be significant, which indicates general instability across all propagation paths. In contrast, <em>m</em>HC consistently yields stable results.</p>
+
+                <p class="p-zh">与 <a href="#fig-3" class="cite-link">图 3</a> 类似，<a href="#fig-7" class="cite-link">图 7</a> 展示了 <em>m</em>HC 的传播稳定性。理想情况下，单层映射满足双随机约束，这意味着前向信号增益和反向梯度增益都应等于 1。然而，在实际实现中，使用 Sinkhorn-Knopp 算法时必须限制迭代次数以保证计算效率。在我们的设置中，我们使用 20 次迭代来获得近似解。因此，如图 <a href="#fig-7" class="cite-link">图 7(a)</a> 所示，反向梯度增益略微偏离 1。在 <a href="#fig-7" class="cite-link">图 7(b)</a> 所示的复合情况下，偏差增大但仍有界，最大值约为 1.6。值得注意的是，与 HC 中近 3000 的最大增益幅度相比，<em>m</em>HC 将其降低了三个数量级。这些结果表明，与 HC 相比，<em>m</em>HC 显著增强了传播稳定性，确保了前向信号流与反向梯度流的稳定传递。此外，<a href="#fig-8" class="cite-link">图 8</a> 展示了具有代表性的映射。我们观察到，对于 HC，当最大增益较大时，其他值也往往较大，这表明不稳定性普遍存在于所有传播路径。相比之下，<em>m</em>HC 始终产生稳定的结果。</p>
+            </div>
+        </section>
+
+        <!-- 6. 结论与展望 -->
+        <section id="sec-6">
+            <h2>6. 结论与展望 / Conclusion and Outlook</h2>
+            <div class="para-block">
+                <p class="p-en">In this paper, we identify that while expanding the width of residual stream and diversifying connections yields performance gains as proposed in Hyper-Connections (HC), the unconstrained nature of these connections leads to signal divergence. This disruption compromises the conservation of signal energy across layers, inducing training instability and hindering the scalability of deep networks. To address these challenges, we introduce <strong>Manifold-Constrained Hyper-Connections</strong> (<strong><em>m</em>HC</strong>), a generalized framework that projects the residual connection space onto a specific manifold. By employing the Sinkhorn-Knopp algorithm to enforce a doubly stochastic constraint on residual mappings, <em>m</em>HC transforms signal propagation into a convex combination of features. Empirical results confirm that <em>m</em>HC effectively restores the identity mapping property, enabling stable large-scale training with superior scalability compared to conventional HC. Crucially, through efficient infrastructure-level optimizations, <em>m</em>HC delivers these improvements with negligible computational overhead.</p>
+
+                <p class="p-zh">在本文中，我们发现，虽然如超连接（HC）所提出的那样，扩大残差流宽度并多样化连接可以带来性能提升，但这些连接的无约束特性会导致信号发散。这种破坏损害了信号能量在层间传递时的守恒性，导致训练不稳定，并阻碍了深度网络的可扩展性。为应对这些挑战，我们提出了<strong>流形约束超连接</strong>（<strong><em>m</em>HC</strong>），这是一个通用框架，将残差连接空间投影到特定的流形上。通过对残差映射施加 Sinkhorn-Knopp 算法来强制执行双随机约束，<em>m</em>HC 将信号传播转化为特征的凸组合。经验性实验结果证实，<em>m</em>HC 有效恢复了恒等映射特性，实现了稳定的大规模训练，相比传统 HC 具有更优的可扩展性。至关重要的是，通过在基础设施级上进行高效优化，<em>m</em>HC 在带来这些改进的同时，计算开销可以忽略不计。</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-en">As a generalized extension of the HC paradigm, <em>m</em>HC opens several promising avenues for future research. Although this work utilizes doubly stochastic matrices to ensure stability, the framework accommodates the exploration of diverse manifold constraints tailored to specific learning objectives. We anticipate that further investigation into distinct geometric constraints could yield novel methods that better optimize the trade-off between plasticity and stability. Furthermore, we hope <em>m</em>HC rejuvenates community interest in macro-architecture design. By deepening the understanding of how topological structures influence optimization and representation learning, <em>m</em>HC will help address current limitations and potentially illuminate new pathways for the evolution of next-generation foundational architectures.</p>
+
+                <p class="p-zh">作为 HC 范式的一种通用扩展，<em>m</em>HC 为未来研究开辟了几个有前景的方向。尽管本工作采用双随机矩阵来保证稳定性，但该框架能够容纳针对特定学习目标定制的多样化流形约束的探索。我们预计，对不同几何约束的进一步研究可能会产生新的方法，从而更好地优化可塑性与稳定性之间的权衡。此外，我们希望 <em>m</em>HC 能重燃学术界对宏观架构设计的兴趣。通过加深对拓扑结构如何影响优化和表征学习的理解，<em>m</em>HC 将有助于解决当前的局限性，并可能为下一代基础架构的演进指明新方向。</p>
+            </div>
+        </section>
+
+        <!-- 参考文献 -->
+        <section id="references">
+            <h2>参考文献 / References</h2>
+            <ul class="ref-list">
+                <li class="ref-item" id="ref-he2016deep">
+                    [1] K. He, X. Zhang, S. Ren, and J. Sun. Deep residual learning for image recognition. In <em>CVPR</em>, pages 770–778, 2016.
+                </li>
+                <li class="ref-item" id="ref-he2016identity">
+                    [2] K. He, X. Zhang, S. Ren, and J. Sun. Identity mappings in deep residual networks. In <em>ECCV</em>, pages 630–645. Springer, 2016.
+                </li>
+                <li class="ref-item" id="ref-huang2017densely">
+                    [3] G. Huang, Z. Liu, L. Van Der Maaten, and K. Q. Weinberger. Densely connected convolutional networks. In <em>CVPR</em>, pages 4700–4708, 2017.
+                </li>
+                <li class="ref-item" id="ref-larsson2016fractalnet">
+                    [4] G. Larsson, M. Maire, and G. Shakhnarovich. Fractalnet: Ultra-deep neural networks without residuals. <a href="https://arxiv.org/abs/1605.07648" target="_blank">arXiv:1605.07648</a>, 2016.
+                </li>
+                <li class="ref-item" id="ref-vaswani2017attention">
+                    [5] A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin. Attention is all you need. In <em>NeurIPS</em>, volume 30, 2017.
+                </li>
+                <li class="ref-item" id="ref-xie2017aggregated">
+                    [6] S. Xie, R. Girshick, P. Dollár, Z. Tu, and K. He. Aggregated residual transformations for deep neural networks. In <em>CVPR</em>, pages 1492–1500, 2017.
+                </li>
+                <li class="ref-item" id="ref-chollet2017xception">
+                    [7] F. Chollet. Xception: Deep learning with depthwise separable convolutions. In <em>CVPR</em>, pages 1251–1258, 2017.
+                </li>
+                <li class="ref-item" id="ref-ainslie2023gqa">
+                    [8] J. Ainslie, J. Lee-Thorp, M. De Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai. Gqa: Training generalized multi-query transformer models from multi-head checkpoints. <a href="https://arxiv.org/abs/2305.13245" target="_blank">arXiv:2305.13245</a>, 2023.
+                </li>
+                <li class="ref-item" id="ref-shazeer2019fast">
+                    [9] N. Shazeer. Fast transformer decoding: One write-head is all you need. <a href="https://arxiv.org/abs/1911.02150" target="_blank">arXiv:1911.02150</a>, 2019.
+                </li>
+                <li class="ref-item" id="ref-liu2024deepseek">
+                    [10] A. Liu, B. Feng, B. Wang, B. Wang, B. Liu, C. Zhao, C. Dengr, C. Ruan, D. Dai, D. Guo, et al. Deepseek-v2: A strong, economical, and efficient mixture-of-experts language model. <a href="https://arxiv.org/abs/2405.04434" target="_blank">arXiv:2405.04434</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-shazeer2017outrageously">
+                    [11] N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean. Outrageously large neural networks: The sparsely-gated mixture-of-experts layer. <a href="https://arxiv.org/abs/1701.06538" target="_blank">arXiv:1701.06538</a>, 2017.
+                </li>
+                <li class="ref-item" id="ref-lepikhin2020gshard">
+                    [12] D. Lepikhin, H. Lee, Y. Xu, D. Chen, O. Firat, Y. Huang, M. Krikun, N. Shazeer, and Z. Chen. Gshard: Scaling giant models with conditional computation and automatic sharding. <a href="https://arxiv.org/abs/2006.16668" target="_blank">arXiv:2006.16668</a>, 2020.
+                </li>
+                <li class="ref-item" id="ref-fedus2022switch">
+                    [13] W. Fedus, B. Zoph, and N. Shazeer. Switch transformers: Scaling to trillion parameter models with simple and efficient sparsity. <em>JMLR</em>, 23(120):1–39, 2022.
+                </li>
+                <li class="ref-item" id="ref-yu2018deep">
+                    [14] F. Yu, D. Wang, E. Shelhamer, and T. Darrell. Deep layer aggregation. In <em>CVPR</em>, pages 2403–2412, 2018.
+                </li>
+                <li class="ref-item" id="ref-zhu2024hyper">
+                    [15] D. Zhu, H. Huang, Z. Huang, Y. Zeng, Y. Mao, B. Wu, Q. Min, and X. Zhou. Hyper-connections. <a href="https://arxiv.org/abs/2409.19606" target="_blank">arXiv:2409.19606</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-mak2025residual">
+                    [16] B. Mak and J. Flanigan. Residual Matrix Transformers: Scaling the Size of the Residual Stream. <a href="https://arxiv.org/abs/2506.22696" target="_blank">arXiv:2506.22696</a>, 2025.
+                </li>
+                <li class="ref-item" id="ref-xiao2025muddformer">
+                    [17] D. Xiao, Q. Meng, S. Li, and X. Yuan. Muddformer: Breaking residual bottlenecks in transformers via multiway dynamic dense connections. <a href="https://arxiv.org/abs/2502.12170" target="_blank">arXiv:2502.12170</a>, 2025.
+                </li>
+                <li class="ref-item" id="ref-su2024roformer">
+                    [18] J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu. Roformer: Enhanced transformer with rotary position embedding. <em>Neurocomputing</em>, 568:127063, 2024.
+                </li>
+                <li class="ref-item" id="ref-zhang2019root">
+                    [19] B. Zhang and R. Sennrich. Root mean square layer normalization. In <em>NeurIPS</em>, volume 32, 2019.
+                </li>
+                <li class="ref-item" id="ref-wang2024auxiliary">
+                    [20] L. Wang, H. Gao, C. Zhao, X. Sun, and D. Dai. Auxiliary-loss-free load balancing strategy for mixture-of-experts. <a href="https://arxiv.org/abs/2408.15664" target="_blank">arXiv:2408.15664</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-loshchilov2017decoupled">
+                    [21] I. Loshchilov and F. Hutter. Decoupled weight decay regularization. <a href="https://arxiv.org/abs/1711.05101" target="_blank">arXiv:1711.05101</a>, 2017.
+                </li>
+                <li class="ref-item" id="ref-brown2020language">
+                    [22] T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. Language models are few-shot learners. In <em>NeurIPS</em>, volume 33, pages 1877–1901, 2020.
+                </li>
+                <li class="ref-item" id="ref-touvron2023llama">
+                    [23] H. Touvron, T. Lavril, G. Izacard, X. Martinet, M.-A. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, et al. Llama: Open and efficient foundation language models. <a href="https://arxiv.org/abs/2302.13971" target="_blank">arXiv:2302.13971</a>, 2023.
+                </li>
+                <li class="ref-item" id="ref-liu2024deepseek_v3">
+                    [24] A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, et al. Deepseek-v3 technical report. <a href="https://arxiv.org/abs/2412.19437" target="_blank">arXiv:2412.19437</a>, 2024.
+                </li>
+                <li class="ref-item" id="ref-wang2025tilelang">
+                    [25] L. Wang, Y. Cheng, Y. Shi, Z. Tang, Z. Mo, W. Xie, L. Ma, Y. Xia, J. Xue, F. Yang, et al. TileLang: A Composable Tiled Programming Model for AI Systems. <a href="https://arxiv.org/abs/2504.17577" target="_blank">arXiv:2504.17577</a>, 2025.
+                </li>
+                <li class="ref-item" id="ref-Hoffmann2022Chinchilla">
+                    [26] J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, et al. An empirical analysis of compute-optimal large language model training. In <em>NeurIPS</em>, volume 35, pages 30016–30030, 2022.
+                </li>
+                <li class="ref-item" id="ref-dao2022flashattention">
+                    [27] T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Ré. FlashAttention: Fast and Memory-Efficient Exact Attention with IO-Awareness. In <em>NeurIPS</em>, 2022.
+                </li>
+                <li class="ref-item" id="ref-qi2024zero">
+                    [28] P. Qi, X. Wan, G. Huang, and M. Lin. Zero Bubble (Almost) Pipeline Parallelism. In <em>ICLR</em>, 2024.
+                </li>
+                <li class="ref-item" id="ref-pagliardini2024denseformer">
+                    [29] M. Pagliardini, A. Mohtashami, F. Fleuret, and M. Jaggi. DenseFormer: Enhancing Information Flow in Transformers via Depth Weighted Averaging. In <em>NeurIPS</em>, 2024.
+                </li>
+                <li class="ref-item" id="ref-menghani2025laurel">
+                    [30] G. Menghani, R. Kumar, and S. Kumar. LAuReL: Learned Augmented Residual Layer. In <em>ICML</em>, 2025.
+                </li>
+                <li class="ref-item" id="ref-heddes2025deepcrossattention">
+                    [31] M. Heddes, A. Javanmard, K. Axiotis, G. Fu, M. Bateni, and V. Mirrokni. DeepCrossAttention: Supercharging Transformer Residual Connections. In <em>ICML</em>, 2025.
+                </li>
+                <li class="ref-item" id="ref-Srivastava2015highway">
+                    [32] R. K. Srivastava, K. Greff, and J. Schmidhuber. Training Very Deep Networks. In <em>NeurIPS</em>, volume 28, 2015.
+                </li>
+                <li class="ref-item" id="ref-xie2023residualtransformerdualresidual">
+                    [33] S. Xie, H. Zhang, J. Guo, X. Tan, J. Bian, H. H. Awadalla, A. Menezes, T. Qin, and R. Yan. ResiDual: Transformer with Dual Residual Connections. <a href="https://arxiv.org/abs/2304.14802" target="_blank">arXiv:2304.14802</a>, 2023.
+                </li>
+                <li class="ref-item" id="ref-fang2023crosslayer">
+                    [34] Y. Fang, Y. Cai, J. Chen, J. Zhao, G. Tian, and G. Li. Cross-Layer Retrospective Retrieving via Layer Attention. In <em>ICLR</em>, 2023.
+                </li>
+                <li class="ref-item" id="ref-chai-etal-2020-highway">
+                    [35] Y. Chai, S. Jin, and X. Hou. Highway Transformer: Self-Gating Enhanced Self-Attentive Networks. In <em>ACL</em>, pages 6887–6900, 2020.
+                </li>
+                <li class="ref-item" id="ref-sinkhorn1967concerning">
+                    [36] R. Sinkhorn and P. Knopp. Concerning nonnegative matrices and doubly stochastic matrices. <em>Pacific Journal of Mathematics</em>, 21(2):343–348, 1967.
+                </li>
+                <li class="ref-item" id="ref-mmlu">
+                    [37] D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt. Measuring massive multitask language understanding. <a href="https://arxiv.org/abs/2009.03300" target="_blank">arXiv:2009.03300</a>, 2020.
+                </li>
+                <li class="ref-item" id="ref-bbh">
+                    [38] M. Suzgun, N. Scales, N. Schärli, S. Gehrmann, Y. Tay, H. W. Chung, A. Chowdhery, Q. V. Le, E. H. Chi, D. Zhou, et al. Challenging big-bench tasks and whether chain-of-thought can solve them. <a href="https://arxiv.org/abs/2210.09261" target="_blank">arXiv:2210.09261</a>, 2022.
+                </li>
+                <li class="ref-item" id="ref-drop">
+                    [39] D. Dua, Y. Wang, P. Dasigi, G. Stanovsky, S. Singh, and M. Gardner. DROP: A Reading Comprehension Benchmark Requiring Discrete Reasoning Over Paragraphs. In <em>NAACL-HLT</em>, pages 2368–2378, 2019.
+                </li>
+                <li class="ref-item" id="ref-gsm8k">
+                    [40] K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, et al. Training verifiers to solve math word problems. <a href="https://arxiv.org/abs/2110.14168" target="_blank">arXiv:2110.14168</a>, 2021.
+                </li>
+                <li class="ref-item" id="ref-hellaswag">
+                    [41] R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi. HellaSwag: Can a Machine Really Finish Your Sentence? In <em>ACL</em>, pages 4791–4800, 2019.
+                </li>
+                <li class="ref-item" id="ref-piqa">
+                    [42] Y. Bisk, R. Zellers, R. Le Bras, J. Gao, and Y. Choi. PIQA: Reasoning about Physical Commonsense in Natural Language. In <em>AAAI</em>, pages 7432–7439, 2020.
+                </li>
+                <li class="ref-item" id="ref-hendrycks2021measuring">
+                    [43] D. Hendrycks, C. Burns, S. Kadavath, A. Arora, S. Basart, E. Tang, D. Song, and J. Steinhardt. Measuring mathematical problem solving with the math dataset. <a href="https://arxiv.org/abs/2103.03874" target="_blank">arXiv:2103.03874</a>, 2021.
+                </li>
+                <li class="ref-item" id="ref-joshi-etal-2017-triviaqa">
+                    [44] M. Joshi, E. Choi, D. Weld, and L. Zettlemoyer. TriviaQA: A Large Scale Distantly Supervised Challenge Dataset for Reading Comprehension. In <em>ACL</em>, pages 1601–1611, 2017.
+                </li>
+            </ul>
+        </section>
+
+        <!-- 附录 -->
+        <section id="appendix">
+            <h2>附录 / Appendix</h2>
+            
+            <h3 id="app-specs">附录 A.1：详细模型规格与超参数 / Appendix A.1: Detailed Model Specifications and Hyper-parameters</h3>
+            <div class="para-block">
+                <p class="p-en">We provide the comprehensive architectural configurations, optimization schemes, and training hyper-parameters for the 3B, 9B, and 27B model variants based on DeepSeek-V3 <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> in <a href="#tab-model-specs" class="cite-link">Table 5</a>.</p>
+                <p class="p-zh">我们在 <a href="#tab-model-specs" class="cite-link">表 5</a> 中列出了基于 DeepSeek-V3 <a href="#ref-liu2024deepseek_v3" class="cite-link">[24]</a> 架构的 3B、9B 和 27B 模型变体的完整架构配置、优化方案及训练超参数。</p>
+            </div>
+
+            <!-- 附录表 1 / Table 5 -->
+            <div class="table-wrapper" id="tab-model-specs">
+                <div class="table-caption">
+                    <span class="p-en"><strong>Table 5 | Detailed Model Specifications and Hyper-parameters.</strong> This table presents the architectural configurations for the 3B, 9B, and 27B models based on the DeepSeek-V3 architecture. It outlines the specific hyper-parameters for <em>m</em>HC and HC, including the residual stream expansion and Sinkhorn-Knopp settings, alongside the optimization and training protocols used in the experiments.</span>
+                    <span class="p-zh"><strong>表 5 | 详细模型规格与超参数。</strong> 该表格列出了基于 DeepSeek-V3 架构的 3B、9B 和 27B 模型的架构配置。它概述了 <em>m</em>HC 和 HC 的具体超参数，包括残差流扩展率、Sinkhorn-Knopp 设置，以及实验中使用的优化与训练方案。</span>
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>属性 (Attribute)</th>
+                            <th>3B</th>
+                            <th>9B</th>
+                            <th>27B</th>
+                            <th>3B (1T Tokens)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td><strong>词表参数量 (Vocab Params)</strong></td>
+                            <td>331M</td>
+                            <td>496M</td>
+                            <td>662M</td>
+                            <td>331M</td>
+                        </tr>
+                        <tr>
+                            <td><strong>激活参数量 (Active Params)</strong></td>
+                            <td>612M</td>
+                            <td>1.66B</td>
+                            <td>4.14B</td>
+                            <td>612M</td>
+                        </tr>
+                        <tr>
+                            <td><strong>总参数量 (Total Params)</strong></td>
+                            <td>2.97B</td>
+                            <td>9.18B</td>
+                            <td>27.0B</td>
+                            <td>2.97B</td>
+                        </tr>
+                        <tr>
+                            <td><strong>层数 (Layers)</strong></td>
+                            <td>12</td>
+                            <td>18</td>
+                            <td>30</td>
+                            <td>12</td>
+                        </tr>
+                        <tr>
+                            <td><strong>前置稠密层数 (Leading Dense Layers)</strong></td>
+                            <td colspan="3">1</td>
+                            <td>1</td>
+                        </tr>
+                        <tr>
+                            <td><strong>路由专家数 (Routed Experts)</strong></td>
+                            <td>64</td>
+                            <td>64</td>
+                            <td>72</td>
+                            <td>64</td>
+                        </tr>
+                        <tr>
+                            <td><strong>激活专家数 (Active Experts)</strong></td>
+                            <td colspan="3">6</td>
+                            <td>6</td>
+                        </tr>
+                        <tr>
+                            <td><strong>共享专家数 (Shared Experts)</strong></td>
+                            <td colspan="3">2</td>
+                            <td>2</td>
+                        </tr>
+                        <tr>
+                            <td><strong>模型维度 (Dimension)</strong></td>
+                            <td>1280</td>
+                            <td>1920</td>
+                            <td>2560</td>
+                            <td>1280</td>
+                        </tr>
+                        <tr>
+                            <td><strong>FFN 维度 (FFN Dimension)</strong></td>
+                            <td>896</td>
+                            <td>1280</td>
+                            <td>1536</td>
+                            <td>896</td>
+                        </tr>
+                        <tr>
+                            <td><strong>负载均衡方法 (Load Balancing)</strong></td>
+                            <td colspan="3">Loss-Free <a href="#ref-wang2024auxiliary" class="cite-link">[20]</a></td>
+                            <td>Loss-Free</td>
+                        </tr>
+                        <tr>
+                            <td><strong>注意力头数 (Attention Heads)</strong></td>
+                            <td>16</td>
+                            <td>24</td>
+                            <td>32</td>
+                            <td>16</td>
+                        </tr>
+                        <tr>
+                            <td><strong>注意力头维度 (Attention Dimension)</strong></td>
+                            <td colspan="3">128</td>
+                            <td>128</td>
+                        </tr>
+                        <tr>
+                            <td><strong>注意力变体 (Attention Variant)</strong></td>
+                            <td colspan="3">MLA <a href="#ref-liu2024deepseek" class="cite-link">[10]</a></td>
+                            <td>MLA</td>
+                        </tr>
+                        <tr>
+                            <td><strong>KV 压缩秩 (KV Rank)</strong></td>
+                            <td colspan="3">512</td>
+                            <td>512</td>
+                        </tr>
+                        <tr>
+                            <td><strong>位置编码 (Position Embedding)</strong></td>
+                            <td colspan="3">RoPE <a href="#ref-su2024roformer" class="cite-link">[18]</a></td>
+                            <td>RoPE</td>
+                        </tr>
+                        <tr>
+                            <td><strong>RoPE 维度 / 基数 $\theta$</strong></td>
+                            <td colspan="3">64 / 10000</td>
+                            <td>64 / 10000</td>
+                        </tr>
+                        <tr>
+                            <td><strong>层归一化类型 (Layer Norm Type / $\epsilon$)</strong></td>
+                            <td colspan="3">RMSNorm <a href="#ref-zhang2019root" class="cite-link">[19]</a> / 1e-20</td>
+                            <td>RMSNorm / 1e-20</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong><em>m</em>HC / HC 扩展率 $n$</strong></td>
+                            <td colspan="3">4</td>
+                            <td>4</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong>门控因子初始值 $\alpha$</strong></td>
+                            <td colspan="3">0.01</td>
+                            <td>0.01</td>
+                        </tr>
+                        <tr class="row-highlight">
+                            <td><strong>Sinkhorn-Knopp 最大迭代数 $t_{\text{max}}$</strong></td>
+                            <td colspan="3">20</td>
+                            <td>20</td>
+                        </tr>
+                        <tr>
+                            <td><strong>序列长度 (Sequence Length)</strong></td>
+                            <td colspan="3">4096</td>
+                            <td>4096</td>
+                        </tr>
+                        <tr>
+                            <td><strong>词表大小 (Vocab Size)</strong></td>
+                            <td colspan="3">129280</td>
+                            <td>129280</td>
+                        </tr>
+                        <tr>
+                            <td><strong>批次大小 (Batch Size)</strong></td>
+                            <td>320</td>
+                            <td>512</td>
+                            <td>1280</td>
+                            <td>2560</td>
+                        </tr>
+                        <tr>
+                            <td><strong>训练步数 (Training Steps)</strong></td>
+                            <td>30000</td>
+                            <td>50000</td>
+                            <td>50000</td>
+                            <td>100000</td>
+                        </tr>
+                        <tr>
+                            <td><strong>训练 Token 数 (Training Tokens)</strong></td>
+                            <td>39.3B</td>
+                            <td>105B</td>
+                            <td>262B</td>
+                            <td>1.05T</td>
+                        </tr>
+                        <tr>
+                            <td><strong>预热步数 (Warmup Steps)</strong></td>
+                            <td colspan="3">2000</td>
+                            <td>2000</td>
+                        </tr>
+                        <tr>
+                            <td><strong>优化器 (Optimizer)</strong></td>
+                            <td colspan="3">AdamW <a href="#ref-loshchilov2017decoupled" class="cite-link">[21]</a></td>
+                            <td>AdamW</td>
+                        </tr>
+                        <tr>
+                            <td><strong>AdamW 参数 (Betas / $\epsilon$)</strong></td>
+                            <td colspan="3">(0.9, 0.95) / 1e-20</td>
+                            <td>(0.9, 0.95) / 1e-20</td>
+                        </tr>
+                        <tr>
+                            <td><strong>基础学习率 (Base Learning Rate)</strong></td>
+                            <td>8.6e-4</td>
+                            <td>5.9e-4</td>
+                            <td>4.0e-4</td>
+                            <td>9.0e-4</td>
+                        </tr>
+                        <tr>
+                            <td><strong>学习率衰减步数比例 (Decay Step Ratio)</strong></td>
+                            <td colspan="3">[0.8×, 0.9×]</td>
+                            <td>[0.8×, 0.9×]</td>
+                        </tr>
+                        <tr>
+                            <td><strong>学习率衰减率 (Decay Rate)</strong></td>
+                            <td colspan="3">[0.316, 0.1]</td>
+                            <td>[0.316, 0.1]</td>
+                        </tr>
+                        <tr>
+                            <td><strong>权重衰减 (Weight Decay)</strong></td>
+                            <td colspan="3">0.1</td>
+                            <td>0.1</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+
+    <!-- 侧边栏收起 / 展开手柄 -->
+    <button class="sidebar-toggle sidebar-toggle-left" onclick="toggleSidebar('left')" aria-label="收起或展开左侧目录">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m15 18-6-6 6-6"/></svg>
+    </button>
+    <button class="sidebar-toggle sidebar-toggle-right" onclick="toggleSidebar('right')" aria-label="收起或展开右侧语言控制">
+        <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m9 18 6-6-6-6"/></svg>
+    </button>
+
+    <!-- 交互控制 JavaScript 引擎 -->
+    <script>
+        // 1. 顶部阅读进度条
+        const readingProgress = document.querySelector('.reading-progress');
+        function updateReadingProgress() {
+            const doc = document.documentElement;
+            const max = doc.scrollHeight - doc.clientHeight;
+            readingProgress.style.transform = 'scaleX(' + (max > 0 ? window.scrollY / max : 0) + ')';
+        }
+        window.addEventListener('scroll', updateReadingProgress, { passive: true });
+        window.addEventListener('resize', updateReadingProgress);
+        updateReadingProgress();
+
+        // 2. 目录滚动监听高亮（ScrollSpy）
+        const tocLinks = Array.from(document.querySelectorAll('.toc-list a'));
+        const spy = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                tocLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id));
+            });
+        }, { rootMargin: '-20% 0px -70% 0px' });
+        document.querySelectorAll('section[id]').forEach((sec) => spy.observe(sec));
+
+        // 3. 深色 / 浅色模式切换
+        if (localStorage.getItem('reader-theme') === 'dark') document.body.classList.add('dark');
+        function toggleTheme() {
+            document.body.classList.toggle('dark');
+            localStorage.setItem('reader-theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+        }
+
+        // 4. 字号调节 (A- / A+)
+        const FONT_BASE = 1.05;
+        let fontScale = parseFloat(localStorage.getItem('reader-font') || '1');
+        function applyFont() {
+            document.body.style.fontSize = (FONT_BASE * fontScale).toFixed(2) + 'rem';
+            const v = document.getElementById('fs-value');
+            if (v) v.textContent = Math.round(fontScale * 100) + '%';
+        }
+        function adjustFontSize(delta) {
+            fontScale = Math.min(1.25, Math.max(0.85, +(fontScale + delta).toFixed(2)));
+            applyFont();
+            localStorage.setItem('reader-font', String(fontScale));
+        }
+        applyFont();
+
+        // 5. 侧边栏折叠/展开
+        function toggleSidebar(side) {
+            document.body.classList.toggle(side === 'left' ? 'sb-left-hidden' : 'sb-right-hidden');
+        }
+
+        // 6. 中英双语/单语模式切换
+        function setMode(mode, btnElement) {
+            document.body.classList.remove('mode-zh', 'mode-en', 'mode-both');
+            document.body.classList.add('mode-' + mode);
+            
+            if (btnElement) {
+                document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+                btnElement.classList.add('active');
+            }
+
+            // 联动切换全页所有图片的语言
+            document.querySelectorAll('.figure-card').forEach(card => {
+                const img = card.querySelector('.paper-img');
+                if (mode === 'zh') {
+                    img.src = img.getAttribute('data-src-zh');
+                } else if (mode === 'en') {
+                    img.src = img.getAttribute('data-src-en');
+                }
+            });
+        }
+
+        // 7. 单张图片独立中英切换
+        function toggleImage(cardId) {
+            const card = document.getElementById(cardId);
+            const img = card.querySelector('.paper-img');
+            const srcZh = img.getAttribute('data-src-zh');
+            const srcEn = img.getAttribute('data-src-en');
+
+            if (img.src.includes(srcZh) || img.getAttribute('src') === srcZh) {
+                img.src = srcEn;
+            } else {
+                img.src = srcZh;
+            }
+        }
+    </script>
+</body>
+</html>
