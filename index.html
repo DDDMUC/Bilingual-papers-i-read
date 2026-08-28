@@ -6,27 +6,28 @@
     <title>Bilingual Papers I Read | 双语论文精读库</title>
     <style>
         :root { --primary: #0f172a; --accent: #2563eb; --bg: #f8fafc; --card: #ffffff; --border: #e2e8f0; }
-        body { font-family: -apple-system, sans-serif; background: var(--bg); color: var(--primary); padding: 50px 20px; max-width: 860px; margin: 0 auto; line-height: 1.6; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; background: var(--bg); color: var(--primary); padding: 50px 20px; max-width: 860px; margin: 0 auto; line-height: 1.6; }
         .header { text-align: center; margin-bottom: 40px; border-bottom: 1px solid var(--border); padding-bottom: 20px; }
         h1 { font-size: 2rem; font-weight: 800; margin-bottom: 8px; }
         p { color: #64748b; font-size: 1.05rem; }
-        .paper-card { background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); margin-bottom: 20px; transition: transform 0.2s; }
+        .paper-card { background: var(--card); border: 1px solid var(--border); padding: 24px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.03); margin-bottom: 20px; transition: transform 0.2s, border-color 0.2s; }
         .paper-card:hover { transform: translateY(-2px); border-color: var(--accent); }
         .paper-title { font-size: 1.25rem; font-weight: 700; color: var(--accent); text-decoration: none; display: block; margin-bottom: 8px; }
         .paper-title:hover { text-decoration: underline; }
         .paper-meta { font-size: 0.9rem; color: #64748b; margin-bottom: 12px; }
-        .links { display: flex; gap: 12px; flex-wrap: wrap; font-size: 0.88rem; }
-        .links a { color: var(--accent); text-decoration: none; font-weight: 600; background: #eff6ff; padding: 4px 12px; border-radius: 6px; }
+        .links { display: flex; gap: 10px; flex-wrap: wrap; font-size: 0.88rem; }
+        .links a { color: var(--accent); text-decoration: none; font-weight: 600; background: #eff6ff; padding: 4px 12px; border-radius: 6px; transition: all 0.2s; }
         .links a:hover { text-decoration: underline; background: #dbeafe; }
-        .tag { display: inline-block; background: #f1f5f9; color: #475569; font-size: 0.8rem; font-weight: 600; padding: 2px 10px; border-radius: 12px; margin-top: 10px; }
+        .tag { display: inline-block; background: #f1f5f9; color: #475569; font-size: 0.8rem; font-weight: 600; padding: 2px 10px; border-radius: 12px; margin-top: 12px; }
     </style>
 </head>
 <body>
     <div class="header">
         <h1>📚 Bilingual Papers I Read</h1>
-        <p>个人论文翻译库。</p>
+        <p>个人论文翻译库。支持交互式网页查看、中英切换、高清公式渲染。</p>
     </div>
 
+    <!-- 论文 1 -->
     <div class="paper-card">
         <a class="paper-title" href="./Dynamic%20Vocabulary%20Pruning%20in%20Early-Exit%20LLMs/">
             早退大语言模型中的动态词表剪枝
@@ -40,6 +41,23 @@
             <a href="https://arxiv.org/pdf/2410.18952" target="_blank">📄 英文 arXiv PDF</a>
         </div>
         <span class="tag">NeurIPS 2024</span>
+    </div>
+
+    <!-- 论文 2 -->
+    <div class="paper-card">
+        <a class="paper-title" href="./mHC%20Manifold-Constrained%20Hyper-Connections/mHC.html">
+            mHC：流形约束超连接
+        </a>
+        <div class="paper-meta">
+            <em>m</em>HC: Manifold-Constrained Hyper-Connections · Zhenda Xie, Yixuan Wei, Huanqi Cao, et al.
+        </div>
+        <div class="links">
+            <a href="./mHC%20Manifold-Constrained%20Hyper-Connections/mHC.html">🌐 交互式双语网页</a>
+            <a href="./mHC%20Manifold-Constrained%20Hyper-Connections/mHC:%20%E6%B5%81%E5%BD%A2%E7%BA%A6%E6%9D%9F%E8%B6%85%E8%BF%9E%E6%8E%A5.pdf" target="_blank">📄 中文 PDF</a>
+            <a href="https://arxiv.org/pdf/2512.24880" target="_blank">📄 英文 arXiv PDF</a>
+            <a href="https://arxiv.org/abs/2512.24880" target="_blank">📝 arXiv Abstract</a>
+        </div>
+        <span class="tag">DeepSeek-AI</span>
     </div>
 </body>
 </html>
