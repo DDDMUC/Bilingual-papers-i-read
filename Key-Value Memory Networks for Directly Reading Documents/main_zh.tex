@@ -1,0 +1,563 @@
+%
+% File main_zh.tex
+% 中文译本：用于直接阅读文档的键值记忆网络
+% Key-Value Memory Networks for Directly Reading Documents
+%
+
+\documentclass[11pt,letterpaper]{article}
+\usepackage[UTF8,scheme=plain]{ctex}
+\usepackage{emnlp2016}
+\usepackage{times}
+\usepackage{latexsym}
+\usepackage{color}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsfonts}
+\usepackage{nicefrac}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{natbib}
+\usepackage{xspace}
+\usepackage{array}
+\usepackage{amsmath}
+\usepackage{amssymb}
+
+\setmainfont{Times New Roman}
+
+\newcolumntype{L}{>{\arraybackslash}m{10cm}}
+
+\definecolor{dgreen}{rgb}{0.0,0.4,0.0}
+\definecolor{dred}{rgb}{0.3,0.0,0.0}
+\definecolor{dblue}{rgb}{0.0,0.0,0.6}
+\definecolor{die}{rgb}{0.6,0.6,0.0}
+
+\newcommand{\mcb}[1]{\multicolumn{2}{c|}{#1}}
+\newcommand{\mc}[1]{\multicolumn{2}{c}{#1}}
+\newcommand{\WikiMovies}{{\sc WikiMovies}\xspace}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\softmax}{softmax}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\emnlpfinalcopy
+\def\emnlppaperid{679}
+
+\newcommand\BibTeX{B{\sc ib}\TeX}
+
+\title{键值记忆网络：用于直接阅读文档\\{\large Key-Value Memory Networks for Directly Reading Documents}}
+
+\author{
+Alexander H. Miller$^{1}$ \mbox{~~}
+Adam Fisch$^{1}$ \mbox{~~}
+Jesse Dodge$^{1,2}$ \mbox{~~}
+Amir-Hossein Karimi$^{1}$ \\
+{\bf Antoine Bordes$^{1}$} \mbox{~~}
+{\bf Jason Weston$^{1}$} \\
+$^{1}$Facebook AI Research, 770 Broadway, New York, NY, USA\\
+$^{2}$Language Technologies Institute, Carnegie Mellon University, Pittsburgh, PA, USA\\
+{\tt \{ahm,afisch,jessedodge,ahkarimi,abordes,jase\}@fb.com}
+}
+
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+直接阅读文档并据此回答问题是一项尚未解决的挑战。为规避这一固有难点，问答（QA）领域此前主要转向利用知识库（Knowledge Bases，后称KB），事实证明这种方法相当有效。然而，KB 往往受困于限制性过强的模式（schema），无法支持某些类型的答案，且内容过于稀疏，例如维基百科（Wikipedia）包含的信息远比 Freebase 丰富。在本文中，我们提出了一种新方法：\textbf{键值记忆网络（Key-Value Memory Networks，KV-MemNN）}，它通过在记忆读取操作的寻址阶段（Addressing）与输出阶段（Output）采用不同的编码方式，使得直接阅读文档变得更加切实可行。为了在统一框架下对比使用KB、信息抽取（IE）以及直接阅读维基百科文档的效果，我们构建了一个分析评测工具——\textbf{\WikiMovies}，一个在电影领域同时包含原始文本与预处理KB的问答数据集。我们的方法缩小了这三种设置之间的性能差距。此外，该方法在现有的 \textbf{\sc WikiQA} 基准测试中也取得了当前最优（state-of-the-art, SOTA）结果。
+\end{abstract}
+
+\section{引言} \label{sec:intro}
+\vspace{-0.5ex}
+
+问答（QA）是自然语言处理（后称NLP）领域中一个长期研究课题。最早的问答系统尝试通过直接阅读文档来回答问题 \citep{voorhees2000building}。诸如 Freebase \citep{bollacker2008freebase} 等大规模KB的发展，促使信息被组织成结构化的形式，推动了近期的研究进展：研究重心转向将自然语言问题转换为逻辑形式，并据此查询KB数据库以检索答案 \citep{berant2013semantic,kwiatkowski-EtAl:2013:EMNLP,fader2014open}。
+
+然而，KB存在固有局限，一是其不可避免的不完整性，二是其固定的模式无法支持所有多样化的答案形式。尽管信息抽取（Information Extraction，后称IE）技术 \citep{craven2000learning} 旨在填补KB中缺失的信息，但它既不够准确也不够可靠；因此，诸如维基百科（Wikipedia）等原始文本资源和文档集合所包含的信息总量将始终超过KB。因此，即便KB在封闭领域问题上能够令人满意，它们也很难扩展到能够回答任意主题的通用问题。基于这一观察，我们在本文中着重研究\textbf{直接通过阅读文档来进行回答}的问题。
+
+从普通文本直接检索答案比从KB中检索困难得多，因为文本信息的结构化程度极低，表述间接、含糊，并且答案通常分散在多篇文档之中。这解释了为什么使用令人满意的KB（通常只在封闭领域可用）要比使用原始文本更受青睐。我们认为，在尝试提供超出KB范围的答案之前，基于文档的QA系统应先在同类封闭领域中达到与基于KB的系统相当的性能；在这些领域中，清晰的比较和评估是可行的。为此，本文推出了一个全新的分析工具——\textbf{\WikiMovies}，它可用于评估当知识源从KB切换到非结构化文档时，QA系统的性能表现。\WikiMovies 包含约 10 万个电影领域相关的问答对，其设计使之能以下面任一方式回答：一个完美的 KB（基于 OMDb\footnote{\url{http://www.omdbapi.com}}）、维基百科页面、通过对这些页面运行工程化IE流水线所得到的一个不完美的 KB。
+
+人们想要弥合使用KB与直接阅读文档之间的差距，可惜仍缺乏合适的机器学习算法。在本文，我们提出了\textbf{键值记忆网络（Key-Value Memory Network，后称KV-MemNN）}，这是一种拓展了原始记忆网络（Memory Network，后称MemNN）\citep{sukhbaatar2015end} 的新型神经网络架构，能适用于上述任一知识源。KV-MemNN 在执行QA时，先将事实存储在键-值（key-value，后称KV）结构的记忆中，再对其推理以预测答案。该记忆结构的设计使模型学会用“键”（Key，后称K）针对输入问题寻址相关记忆槽，随后返回对应的“值”（Value，后称V）。这种结构使模型能够为特定任务编码先验知识，利用键与值之间可能复杂的变换，同时仍能通过随机梯度下降（stochastic gradient descent，后称SGD）和标准反向传播进行端到端训练。
+
+我们在 \WikiMovies 上的实验表明：得益于其KV记忆，KV-MemNN 的表现始终优于原始MemNN，并缩小了——从人工标注KB回答、从自动抽取KB回答、直接阅读维基百科回答——这三者之间的性能差距。我们在 {\sc WikiQA} \citep{yang2015wikiqa} 进一步证实了我们的发现，那是另一个无可用KB的维基百科QA基准。我们利用它证明：KV-MemNN 达到了当前最优（state-of-the-art, SOTA）水准，超越了最新的注意力机制神经网络模型。
+
+\section{相关工作} \label{sec:rwork}
+\vspace{-0.5ex}
+
+早期的QA系统基于信息检索，旨在返回包含答案的文本片段 \citep{voorhees2000building,banko2002askmsr}，但在问题复杂度与回答覆盖面上均存在局限。大规模KB的建立 \citep{auer2007dbpedia,bollacker2008freebase} 催生了一类基于语义解析的新型QA方法 \citep{berant2013semantic,kwiatkowski-EtAl:2013:EMNLP,fader2014open,yih2015semantic}，能够针对复杂的组合型问题给出精确答案。然而，由于KB数据过于稀疏，核心挑战便从“寻找答案”转变为“开发高效的IE方法以自动扩充KB” \citep{craven2000learning,carlson2010toward}——这绝非易事。
+
+正因如此，近期的研究开始重回“直接从文本中回答”的最初设定，并采用了诸如基于经典 TREC 资源 \citep{voorhees1999trec} 的 {\sc TrecQA} \citep{wang2007jeopardy}，以及提取自维基百科的 {\sc WikiQA} \citep{yang2015wikiqa} 等数据集。这两个基准都围绕“答案句选择”任务展开：系统只需在文档集合中定位包含正确答案的句子，而不必像基于KB的系统那样返回具体答案实体。遗憾的是，这些数据集规模过小（仅数百个样本），且由于这种“答案句选择”的任务设定，无法直接对比“基于KB回答”与“基于纯文本回答”。利用与 \cite{dodge2015evaluating} 对话数据集类似的资源，我们推出的全新基准 \WikiMovies 弥补了这两大缺陷：它提供了一个体量庞大的问答对语料库，其中的问题既可以通过KB回答，也可以通过对应的文档集回答。
+
+尽管像 AskMSR \citep{banko2002askmsr} 这类经典的流水线QA系统近期被重新审视 \citep{tsai2015web}，但在 {\sc TrecQA} 和 {\sc WikiQA} 上取得的最佳公开结果，均来自卷积神经网络 \citep{santos2016attentive,yin2015convolutional,wang2016sentence} 或循环神经网络 \citep{miao2015neural}——两者通常都引入了受 \cite{bahdanau2014neural} 启发的注意力机制。在本文中，我们提出了 KV-MemNN 系列模型，这是一类在由 $(key, value)$ 键值对构成的符号记忆上运行的记忆网络模型。现有的基于注意力机制的QA神经网络架构均未采用过此类结构化记忆。正如后文所示，它赋予了模型在编码知识源时更大的灵活性，并有助于缩小“直接阅读文档回答”与“从KB回答”之间的差距。
+
+\begin{figure*}[t!]
+\centering
+\includegraphics[width=6.5in]{KV-Memnn_diagramV2.pdf}
+\caption{\label{fig:KV-Memnn_diagram} 用于问答任务的键值记忆网络（KV-MemNN）模型架构。详见第~\ref{sec:models}节。}
+\end{figure*}
+
+\section{键值记忆网络} \label{sec:models}
+\vspace{-0.5ex}
+
+键值记忆网络模型基于记忆网络（MemNN）模型 \citep{Weston14,sukhbaatar2015end}，后者已被证明在多种文档阅读与问答任务中行之有效：包括阅读童书并回答相关问题 \citep{hill2015goldilocks}、在模拟故事上进行复杂推理 \citep{weston2015towards}、利用KB回答问题 \citep{bordes2015large}。
+
+键值对记忆是对上下文（例如知识库或待阅读文档）在记忆中存储方式的一种拓展。寻址（查找）阶段基于键记忆，读取阶段（返回检索结果）则使用值记忆。这带来了两大优势：(i) 赋予研究者在针对特定任务编码先验知识时更大的灵活性；(ii) 借助键与值之间可能复杂的变换，赋予模型更强的表达能力。键在设计上应具备有助于与问题匹配的特征，值在设计上则应具备有助于与回答（答案）匹配的特征。该模型的一个重要特性在于：在引入键值变换的同时，整个模型仍可通过随机梯度下降和标准反向传播进行训练。
+
+\subsection{模型描述}
+
+我们的模型基于 \cite{sukhbaatar2015end} 的端到端记忆网络架构。两类模型的高层概览如下：首先定义一个由记忆槽组成的阵列（其容量可能非常庞大），能够同时编码长期与短期上下文。在测试阶段，系统接收一个查询（例如QA任务中的输入问题），并通过迭代寻址与读取记忆（这些迭代也被称为“多跳”，hops）来寻找回答问题所需的相关信息。在每一步中，从记忆中收集到的信息都会累加到原始查询中，以此为下一轮迭代构建上下文。在最后一次迭代中，最终检索到的上下文与最新的查询被组合为特征，从而在候选列表中预测出最终回答。
+
+图~\ref{fig:KV-Memnn_diagram} 展示了 KV-MemNN 模型架构。
+
+在 KV-MemNN 中，我们将记忆槽定义为向量对 $(k_1, v_1)\dots, (k_M, v_M)$，并将输入问题记为 $x$。对记忆的寻址与读取包含以下三个步骤：
+\begin{itemize}
+\item \textbf{键哈希（Key Hashing）：} 可根据输入问题预先从庞大的记忆数组中筛选出一个较小的子集。借鉴 \cite{dodge2015evaluating} 的做法，该步骤利用倒排索引筛选出一个大小为 $N$ 的记忆子集 $(k_{h_1},v_{h_1}), \dots, (k_{h_N},v_{h_N})$，要求子集中每个记忆的键至少与问题共享一个词频 $< F=1000$ 的词（以过滤停用词）。此处也可以采用更复杂的检索机制，参见 \cite{manning2008introduction}。
+\item \textbf{键寻址（Key Addressing）：} 在寻址阶段，通过将问题与每一个候选键进行比对，为每个候选记忆赋予一个相关度概率：
+\[
+  p_{h_i} = \text{Softmax}(A\Phi_X(x) \cdot A\Phi_K(k_{h_i}))
+\]
+其中 $\Phi_{\cdot}$ 为 $D$ 维特征映射，矩阵 $A$ 的维度为 $d \times D$，且 $\text{Softmax}(z_i) = e^{z_i} / \sum_j e^{z_j}$。我们将在第~\ref{sec:featuremap}节讨论特征映射的选择。
+
+\item \textbf{值读取（Value Reading）：} 在最后的读取步骤中，依据寻址概率对记忆的值进行加权求和，返回输出向量 $o$：
+\[
+  o = \sum_i p_{h_i} A\Phi_V(v_{h_i})~.
+\]
+\end{itemize}
+
+记忆访问过程由一个“控制器”（controller）神经网络主导，它以 $q = A \Phi_X(x)$ 作为初始查询。在接收到读取结果 $o$ 后，通过 $q_2 = R_1(q + o)$ 对查询进行更新，其中 $R$ 是一个 $d \times d$ 维矩阵。随后重复记忆访问过程（具体而言，仅重复寻址和读取步骤，不重复哈希步骤），在每一跳 $j$ 上使用不同的转移矩阵 $R_j$。键寻址公式也相应调整为使用更新后的查询：
+\[
+  p_{h_i} = \text{Softmax}(q_{j+1}^\top A\Phi_K(k_{h_i}))~.
+\]
+
+这样设计的动机在于：新检索到的证据能够融入查询中，从而在后续的记忆访问中聚焦并检索出更相关的信息。最终，在完成固定的 $H$ 跳之后，控制器的最终状态被用于在所有候选输出上计算最终预测：
+\[
+  \hat{a} = \mathop{\argmax}_{i={1,\dots,C}} \text{Softmax}(q_{H+1}^\top B \Phi_Y(y_i))
+\]
+其中 $y_i$ 为候选输出项，例如KB中的所有实体，或者在类似 {\sc WikiQA} 这类数据集中代表所有候选答案句（参见第~\ref{sec:wikiqa}节）。$d \times D$ 维矩阵 $B$ 也可以被约束为与矩阵 $A$ 相同。整个网络以端到端方式训练，模型通过最小化预测 $\hat{a}$ 与真实答案 $a$ 之间的标准交叉熵损失，学会通过迭代访问输出目标答案 $a$。反向传播与随机梯度下降便可用于学习矩阵 $A, B$ 以及 $R_1, \dots, R_H$。
+
+若令所有记忆的键与值完全相同，即可退化得到 \cite{sukhbaatar2015end} 提出的标准端到端记忆网络（End-To-End Memory Network）。该论文当时未使用哈希机制，但正如 \cite{dodge2015evaluating} 所指出的，当记忆容量庞大时，哈希对于保证计算效率至关重要。接下来，我们将介绍键值记忆在阅读KB或文档任务中的具体应用方式。
+
+\subsection{键值记忆表示形式} \label{sec:featuremap}
+
+构建键值记忆有多种不同方式，这会对模型的整体性能产生重要影响。以这种方式编码先验知识的能力是 KV-MemNN 的核心组成部分，我们可以自由地为查询、答案、键和值分别定义特征映射 $\Phi_X, \Phi_Y, \Phi_K$ 与 $\Phi_V$。为了简便，我们在实验中将 $\Phi_X$ 与 $\Phi_Y$ 固定为词袋（bag-of-words）表示，下面介绍我们在实验中探索的几种 $\Phi_K$ 与 $\Phi_V$ 的变体。
+
+\paragraph{知识库三元组（KB Triple）}
+知识库条目具有“主语 \emph{关系} 宾语”（subject \emph{relation} object）的三元组结构（参见表~\ref{fig:blade}示例）。我们考虑的表示方式十分简明：键由左侧实体（主语）与关系构成，值则为右侧实体（宾语）。我们将KB扩充一倍，同时纳入反向关系（例如，现在包含“Blade Runner \emph{directed\_by} Ridley Scott”与“Ridley Scott \emph{!directed\_by} Blade Runner”两个三元组，其中 \emph{!directed\_by} 在词表中是与 \emph{directed\_by} 不同的独立条目）。双向保留条目对于回答不同类型的问题至关重要（例如“谁导演了《银翼杀手》？”与“雷德利·斯科特导演了什么？”）。对于不具备键值对结构的传统 MemNN 而言，整个三元组必须被编码进同一个记忆槽中。
+
+\paragraph{句子级（Sentence Level）}
+在表示文档时，可将其切分为若干句子，每个记忆槽编码一个句子。键与值均将整个句子编码为词袋。由于在此情况下键与值完全相同，它等价于标准的 MemNN，该方法已被多篇论文所采用 \citep{weston2015towards,dodge2015evaluating}。
+
+\paragraph{窗口级（Window Level）}
+将文档切分为包含 $W$ 个单词的滑动窗口；在我们的任务中，仅保留中心词为实体的窗口。窗口采用词袋表示。先前研究表明，窗口表示在 MemNN 中效果良好 \citep{hill2015goldilocks}。然而，在键值记忆网络中，我们将键编码为整个窗口，而将值仅编码为中心词，这在传统 MemNN 架构中是无法实现的。这种设计的合理性在于：整个窗口更适合与问题进行相关性匹配（作为键），而处于中心的实体则更适合与答案进行匹配（作为值）。我们将在实验中对这些方法进行对比。
+
+\paragraph{窗口 + 中心词编码（Window + Center Encoding）}
+除了将窗口表示为纯粹的词袋（从而将窗口中心词与窗口其余部分混为一谈）之外，我们还可以使用不同的特征对它们分别编码。具体而言，我们将词表大小 $D$ 扩充一倍，使用第二套词表来编码窗口中心词以及值。这有助于模型区分窗口中心词（与答案更相关）和中心词两侧词汇（与问题更相关）各自的相关性。
+
+\paragraph{窗口 + 标题（Window + Title）}
+文档标题往往是与其所含文本相关问题的答案。例如，问题“哈里森·福特出演了什么？”可以通过标题为《银翼杀手》的维基百科文档得到（部分）回答。出于这一考虑，我们还设计了一种表示方式：键与先前一样为词窗口，但值设为文档标题。与此同时，我们保留窗口级表示中的所有标准（窗口，中心词）键值对，因此记忆槽的数量相比之前翻了一倍。为了区分指向不同值的两个键，我们根据值的类型在键中添加一个额外特征“\texttt{\_window\_}”或“\texttt{\_title\_}”。带有“\texttt{\_title\_}”的版本还会在键中包含电影的实际标题。该表示方式亦可与中心词编码相结合。需要指出的是，这种表示方式天然适用于每个文档都具有明确且有意义标题的数据集。
+
+\begin{table*}[t!]
+\begin{small}
+\begin{center}
+\begin{tabular}{|p{0.96\linewidth}|}
+\hline
+\textbf{Doc：原始维基百科文章（节选） / Wikipedia Article for Blade Runner (partially shown)}\\
+\vspace{1mm}
+\textcolor{dblue}{《银翼杀手》（Blade Runner）是一部 1982 年上映的美国新黑色反乌托邦科幻电影，由雷德利·斯科特（Ridley Scott）执导，哈里森·福特（Harrison Ford）、鲁特格尔·哈尔（Rutger Hauer）、肖恩·杨（Sean Young）和爱德华·詹姆斯·奥莫斯（Edward James Olmos）主演。影片剧本由汉普顿·芬奇（Hampton Fancher）和大卫·皮普尔斯（David Peoples）共同撰写，改编自菲利普·K·迪克（Philip K. Dick）1968 年的小说《仿生人会梦见电子羊吗？》（\emph{Do Androids Dream of Electric Sheep?}）。该片描绘了 2019 年 11 月反乌托邦式的洛杉矶：强大的泰瑞尔公司（Tyrell Corporation）以及全球其他“巨型跨国企业”制造了在外观上与成年人类毫无二致的基因工程复制人。地球上禁止使用复制人，他们被专门用于地外殖民地的危险、粗重或娱乐性劳务。违反禁令潜回地球的复制人，将由被称为“银翼杀手”（Blade Runners）的特别警察特工追捕并予以“退役”……}\\
+\hline
+\textbf{KB：知识库条目（子集） / KB entries for Blade Runner (subset)}\\
+\vspace{1mm}
+\textcolor{dred}{Blade Runner \emph{directed\_by} Ridley Scott} （导演：雷德利·斯科特）\\
+\textcolor{dred}{Blade Runner \emph{written\_by} Philip K. Dick, Hampton Fancher} （编剧：菲利普·K·迪克、汉普顿·芬奇）\\
+\textcolor{dred}{Blade Runner \emph{starred\_actors} Harrison Ford, Sean Young, \dots} （主演：哈里森·福特、肖恩·杨等）\\
+\textcolor{dred}{Blade Runner \emph{release\_year} 1982} （上映年份：1982）\\
+\textcolor{dred}{Blade Runner \emph{has\_tags} dystopian, noir, police, androids, \dots} （标签：反乌托邦、黑色电影、警察、仿生人等）\\
+\hline
+\textbf{IE：信息抽取条目（子集） / IE entries for Blade Runner (subset)}\\
+\vspace{1mm}
+\textcolor{die}{Blade Runner, Ridley Scott \emph{directed} dystopian, science fiction, film}\\
+\textcolor{die}{Hampton Fancher \emph{written} Blade Runner}\\
+\textcolor{die}{Blade Runner \emph{starred} Harrison Ford, Rutger Hauer, Sean Young\dots}\\
+\textcolor{die}{Blade Runner \emph{labelled} 1982 neo noir}\\
+\textcolor{die}{special police, Blade \emph{retired} Blade Runner}\\
+\textcolor{die}{Blade Runner, special police \emph{known} Blade}\\
+\hline
+\textbf{Questions：生成的问题（子集） / Questions for Blade Runner (subset)}\\
+\vspace{1mm}
+\textcolor{dgreen}{雷德利·斯科特执导了哪些电影？} (Ridley Scott directed which films?)\\
+\textcolor{dgreen}{电影《银翼杀手》是哪一年上映的？} (What year was the movie Blade Runner released?)\\
+\textcolor{dgreen}{电影《银翼杀手》的编剧是谁？} (Who is the writer of the film Blade Runner?)\\
+\textcolor{dgreen}{哪些电影可以用“反乌托邦”来描述？} (Which films can be described by dystopian?)\\
+\textcolor{dgreen}{菲利普·K·迪克是哪些电影的编剧？} (Which movies was Philip K. Dick the writer of?)\\
+\textcolor{dgreen}{你能用几个词描述电影《银翼杀手》吗？} (Can you describe movie Blade Runner in a few words?)\\
+\hline
+\end{tabular}
+\caption{\label{fig:blade} \textbf{\WikiMovies 数据集样本：}展示了《银翼杀手》（Blade Runner）对应的问题集、原始文档（Doc）、知识库（KB）与信息抽取（IE）来源样本。}
+\end{center}
+\end{small}
+\vspace{-1ex}
+\end{table*}
+
+\section{WikiMovies 基准测试} \label{sec:data}
+\vspace{-0.5ex}
+
+\WikiMovies 基准测试由电影领域的问答对组成。其构建旨在实现以下目标：(i) 为机器学习技术提供充足的训练样本以供学习；以及 (ii) 便于分析不同知识表示形式的性能，并按问题类型对结果进行细分。该数据集可从 \url{http://fb.ai/babi} 下载。
+
+\subsection{知识表示} \label{sec:kr}
+
+我们构建了三种形式的知识表示：(i) \textbf{Doc}：原始维基百科文档，由所涉及电影的维基百科页面组成；(ii) \textbf{KB}：一种经典的图结构KB，由来自开放电影数据库（Open Movie Database, OMDb）和 MovieLens 的实体与关系构建而成；以及 (iii) \textbf{IE}：对维基百科页面执行信息抽取（IE），构建出与 (ii) 形式相似的KB。我们精心构建问答（QA）对，使其都有可能由 (ii) 中的KB或 (i) 中的原始维基百科文档来回答，以消除数据稀疏性问题。然而应当指出，在实际应用中直接基于原始文档回答的优势在于：与KB相比，数据稀疏性问题不那么突出；但另一方面，KB中的信息已被预先解析为便于机器处理的形式。该数据集有助于分析我们需要哪些方法来缩小这三种设置之间的性能差距，特别是当KB不可用时，直接阅读文档的最佳方法是什么。数据集样本如表~\ref{fig:blade}所示。
+
+\paragraph{文档（Doc）}
+我们通过标题匹配，从 OMDb\footnote{\tiny{\url{http://beforethecode.com/projects/omdb/download.aspx}}} 中识别出一批有对应维基百科条目的电影，从而选取了一组关于电影的维基百科文章。我们保留其标题以及第一部分（目录框之前的内容）。由此得到约 1.7 万篇文档（电影），它们构成了我们的模型回答问题时将阅读的文档集合。
+
+\paragraph{知识库（KB）}
+我们所选的电影集合同样与 MovieLens 数据集\footnote{\tiny{\url{http://grouplens.org/datasets/movielens/}}} 进行了匹配。我们利用 OMDb 与 MovieLens 的元数据构建了一个KB，它为每部电影建立条目，涵盖 9 种不同的关系类型：导演、编剧、演员、上映年份、语言、流派、标签、IMDb 评分和 IMDb 投票数；其中共有约 1 万名相关演员、约 6000 名导演，实体总数约 4.3 万。该KB以三元组形式存储；示例见表~\ref{fig:blade}。IMDb 评分与投票数原本为实数值，但被分箱（bin）并转换为了文本（“无人知晓”、“鲜为人知”、“知名”、“备受瞩目”、“著名”）。最后，我们仅保留其中实体同样出现在维基百科文章中的KB三元组\footnote{数据集亦包含未经此限制过滤的略大版本。}，以尽量确保所有QA问答对均可同等地由KB或维基百科文档源回答。
+
+\paragraph{信息抽取（IE）}
+作为直接阅读文档的一种替代方案，我们探索利用信息抽取（IE）技术将文档转化为KB格式。基于IE的KB表示具有诸多优良特性，例如更精确紧凑的事实表达，以及基于“主-谓-宾”分组构建的合乎逻辑的键值配对。但这可能以召回率的下降为代价，因为抽取出的三元组可能格式畸变或完全缺失。对于IE，我们使用标准开源软件，随后进行了一些针对具体任务的工程处理以改善效果。我们首先利用斯坦福 NLP 工具包（Stanford NLP Toolkit）\citep{manning2014stanford} 进行共指消解，通过将代词指代（“he”、“it”）与名词性指代（“the film”）替换为其实际代表的实体，以减少歧义。接着，我们使用 SENNA 语义角色标注工具 \citep{senna_collobert} 揭示每个句子的语法结构，并将动词与其论元进行配对。每个三元组中未被识别为实体的词均被清除，并通过词形还原（lemmatization）将任务相关重要动词的不同屈折形态归并为单一形式（例如 stars、starring、star $\rightarrow$ starred）。最后，类似于第~\ref{sec:featuremap}节中的“窗口 + 标题”表示，我们将电影标题追加至每个三元组中，这进一步提升了模型效果。
+
+\subsection{问答对} \label{sec:qa-pairs}
+
+在数据集所包含的 10 万多个问答对中，我们区分了 13 类问题，分别对应KB中的不同边类型。它们在范围上涵盖从具体问题——例如“演员到电影”（\emph{actor to movie}）：“哈里森·福特出演了哪些电影？”以及“电影到演员”（\emph{movie to actors}）：“谁主演了《银翼杀手》？”——到更宽泛的问题，例如“标签到电影”（\emph{tag to movie}）：“哪些电影可以用反乌托邦（\emph{dystopian}）来描述？”；完整列表参见第~\ref{sec:exp}节中的表~\ref{table:breakdown}。对于某些问题，可能存在多个正确答案。
+
+利用基于 Freebase 的现有开放域问答数据集 SimpleQuestions \citep{bordes2015large}，我们识别出由人工标注员提出的、覆盖我们问题类型的问答子集。我们通过将这些问题中的实体替换为我们KB三元组中的实体，从而构建出我们的问题集。例如，若标注员撰写的原始问题为“What movies did Harrison Ford star in?”（哈里森·福特出演了哪些电影？），我们便提取出模板“What movies did [@actor] star in?”，并将其中的实体槽位替换为我们集合中的任意其他演员，对所有标注重复此操作。我们将问答集划分为互不重叠的训练集、开发集和测试集，样本量分别约为 9.6 万、1 万和 1 万。同一个问题（即便措辞不同）不能同时出现在训练集与测试集中。需要指出的是，该规模远大于大多数现有数据集；例如我们在第~\ref{sec:wikiqa}节中同样进行了实验的 {\sc WikiQA} 数据集 \citep{yang2015wikiqa} 仅有约 1000 个训练对。
+
+\section{实验} \label{sec:exp}
+\vspace{-0.5ex}
+
+本节介绍我们在 \WikiMovies 与 {\sc WikiQA} 数据集上开展的实验。
+
+\begin{table}[t!]
+	\begin{center}
+   	\resizebox{1\linewidth}{!}{{
+	\renewcommand{\arraystretch}{1.1}
+    	\begin{tabular}{l|c|c|c|}
+      		方法（Method） & 知识库 (KB) & 信息抽取 (IE) & 文档阅读 (Doc) \\
+      		\hline
+		\citep{bordes2014question} 问答系统 & 93.5 & 56.5 & N/A \\
+		监督式嵌入（Supervised Embeddings） & 54.4 & 54.4 & 54.4 \\
+		记忆网络（Memory Network） & 78.5 & 63.4 & 69.9 \\
+		\textbf{键值记忆网络（Key-Value Memory Network）} & \textbf{93.9} & \textbf{68.3} & \textbf{76.2} \\
+    	\end{tabular}
+    	}}
+    	\caption{
+          \label{table:main-res}
+          {\WikiMovies 测试集评测结果（\% hits@1）：对比人工标注知识库（KB）、基于信息抽取的知识库（IE）以及直接阅读维基百科文档（Doc）。}}
+  	\end{center}
+\end{table}
+
+\begin{table}[t!]
+	\begin{center}
+    	\resizebox{1\linewidth}{!}{{
+	\renewcommand{\arraystretch}{1.1}
+    	\begin{tabular}{l|c|}
+      		记忆表示方式（Memory Representation） & 文档阅读 (Doc) \\
+      		\hline
+		句子级（Sentence-level） & 52.4 \\
+		窗口级（Window-level） & 66.8 \\
+		窗口级 + 标题（Window-level + Title） & 74.1 \\
+		\textbf{窗口级 + 中心词编码 + 标题（Window + Center + Title）} & \textbf{76.9} \\
+    	\end{tabular}
+    	}}
+    	\caption{
+          \label{table:memkv-res}
+{KV-MemNN 采用不同文档记忆表示在开发集上的性能（\% hits@1）。}}
+  	\end{center}
+\end{table}
+
+\subsection{WikiMovies} \label{sec:WikiMovies}
+
+我们在第~\ref{sec:data}节介绍的 \WikiMovies 数据集上开展了实验。我们的主要目标是在尝试不同学习方法时，对比基于KB、IE以及维基百科（Doc）数据源的性能表现。我们对比了四种方法：(i) \cite{bordes2014question} 的QA系统，该系统在仅使用KB的现有数据集 WebQuestions \citep{berant2013semantic} 与 SimpleQuestions \citep{bordes2015large} 上表现优异；(ii) 监督式嵌入（Supervised Embeddings），完全不使用KB，而是直接学习从问题到答案的嵌入映射，因而起到合理性检验（sanity check）的作用 \citep{dodge2015evaluating}；(iii) 原始记忆网络（MemNN）；以及 (iv) 键值记忆网络（KV-MemNN）。实验性能通过所有候选答案（所有实体）中首位命中（单一答案）的准确率来衡量，即以百分比计量的 hits@1 指标。在所有实验中，超参数均在开发集上进行优化，包括第~\ref{sec:featuremap}节中针对 MemNN 与 KV-MemNN 所设计的记忆表示方式。由于 MemNN 不支持键值对结构，当键与值不同时，我们将键和值拼接在一起作为替代。
+
+主要结果见表~\ref{table:main-res}。\cite{bordes2014question} 的QA系统在基于KB和基于IE的KB表示上优于监督式嵌入与 MemNN，但该系统专为KB设计，无法直接应用于文档（因此该列显示为 N/A）。然而，键值记忆网络（KV-MemNN）在所有三种数据源类型上均优于所有其他方法。直接阅读维基百科文档（Doc）的效果优于基于IE的KB（IE），这对于自动化机器阅读而言是一个鼓舞人心的结果，尽管与人工标注的KB之间仍存在差距（93.9\% 对比 76.2\%）。直接阅读文档的最佳记忆表示采用了“窗口级 + 中心词编码 + 标题”（$W=7$ 且 $H=2$）；不同表示类型的结果对比见表~\ref{table:memkv-res}。中心词编码与标题特征均有助于提升窗口级表示的性能，而句子级表示的表现则明显较差。
+
+\begin{table}[t!]
+	\begin{center}
+    	\resizebox{1\linewidth}{!}{{
+	\renewcommand{\arraystretch}{1.05}
+    	\begin{tabular}{l|c|c|c|}
+      		问题类型（Question Type） & KB & IE & Doc \\
+      		\hline
+		编剧到电影（Writer to Movie） & 97 & 72 & 91 \\
+		标签到电影（Tag to Movie） & 85 & 35 & 49 \\
+		电影到年份（Movie to Year） & 95 & 75 & 89 \\
+		电影到编剧（Movie to Writer） & 95 & 61 & 64 \\
+		电影到标签（Movie to Tags） & 94 & 47 & 48 \\
+		电影到语言（Movie to Language） & 96 & 62 & 84 \\
+		电影到IMDb投票数（Movie to IMDb Votes） & 92 & 92 & 92 \\
+		电影到IMDb评分（Movie to IMDb Rating） & 94 & 75 & 92 \\
+		电影到流派（Movie to Genre） & 97 & 84 & 86 \\
+		电影到导演（Movie to Director） & 93 & 76 & 79 \\
+		电影到演员（Movie to Actors） & 91 & 64 & 64 \\
+		导演到电影（Director to Movie） & 90 & 78 & 91 \\
+		演员到电影（Actor to Movie） & 93 & 66 & 83 \\
+    	\end{tabular}
+    	}}
+    	\caption{
+	\label{table:breakdown}
+{键值记忆网络（KV-MemNN）在 \WikiMovies 测试集上采用不同知识表示的细分评测结果（\% hits@1）。}}
+ 	\end{center}
+\end{table}
+
+\paragraph{问答结果细分}
+表~\ref{table:breakdown} 给出了 KV-MemNN 在不同数据源下按问题类型细分的对比结果。IE 在“编剧到电影”、“导演到电影”以及“演员到电影”三类问题上尤其落后于 Doc（以及 KB），这可能是由于在这些情况下共指消解较为困难——尽管它在其他问题上也存在性能损失。需要指出的是，IE 中仅有 56\% 的主-宾对与原始KB中的三元组相匹配，因此性能损失在预料之中。Doc 相比 KB 的差距主要体现在“标签到电影”、“电影到标签”、“电影到编剧”以及“电影到演员”上。标签类问题难度较大，因为它们几乎可以指涉整篇维基百科文档中的任意词汇；参见表~\ref{fig:blade}。而“电影到编剧/演员”之所以困难，是因为在所有文档中对答案的提及往往只有一次或寥寥数次；相比之下，“编剧/演员到电影”则有更多潜在的答案可供查找。
+
+\begin{table}[t!]
+	\begin{center}
+          \begin{small}
+	\renewcommand{\arraystretch}{1.1}
+   	\resizebox{1\linewidth}{!}{{
+  	\begin{tabular}{l|c|}
+      	    知识表示方式（Knowledge Representation） & KV-MemNN \\
+     	    \hline
+       	知识库（KB） & 93.9 \\
+      	单模板句子（One Template Sentence） & 82.9 \\
+       	全部模板句子（All Templates Sentences） & 80.0 \\
+       	单模板 + 共指消解（One Template + Coreference） & 76.0 \\
+       	单模板 + 连词复合（One Template + Conjunctions） & 74.0 \\
+       	全部模板 + 连词 + 共指（All Templates + Conj. + Coref.） & 72.5 \\
+       	\textbf{真实维基百科文档（Wikipedia Documents）} & \textbf{76.2} \\
+  	 \end{tabular}
+  	 }}
+    	\caption{
+	\label{tab:templateres}
+              { \WikiMovies 上 KB 对比合成文档的测试集结果分析（\% hits@1）。}}
+          \end{small}
+  	\end{center}
+\end{table}
+
+\paragraph{KB 对比合成文档分析}
+为了进一步探究使用KB与直接阅读文档之间的差异，我们开展了一项利用KB构建合成文档的实验。对于给定的电影，我们基于KB三元组，利用简单文法构建出合成的“维基百科”文档：对于每种关系类型，我们使用一组模板短语（总计 100 个）来生成事实，例如针对条目 {\sc Blade Runner release\_year 1982} 生成“Blade Runner came out in 1982”（《银翼杀手》于 1982 年上映）。据此，我们可以对合成文档的复杂度进行参数化控制：(i) 仅使用单一模板，或使用全部模板；(ii) 是否使用连词将多个事实合并为单一句子；以及 (iii) 在句间引入共指，将电影名称替换为“it”\footnote{该合成数据同样包含在 \WikiMovies 基准测试中。}。该实验的目的在于找出导致模型与KB性能差距的具体因素。结果见表~\ref{tab:templateres}。结果表明，部分性能损失（从 KB 的 93.9\% 降至单一模板句子的 82.9\%）直接源于句子形式的表达，这使得主语、关系与宾语更难被提取。增加模板的多样性对性能的影响不大（80.0\%）。其余的性能下降似乎大致均等地归因于连词（74.0\%）与共指（76.0\%）。组合了所有因素的最难合成数据集（全部模板 + 连词 + 共指）甚至比真实的维基百科文档更难处理（72.5\% 对比 76.2\%）。这可能是因为我们人为构造的连词与共指数量过高（出现频率分别为 50\% 与 80\%）。
+
+\begin{table}[t!]
+	\begin{center}
+    	\resizebox{1\linewidth}{!}{{
+	\renewcommand{\arraystretch}{1.1}
+	\begin{tabular}{l|c|c|}
+      		方法（Method） & MAP & MRR \\
+      		\hline
+		词频统计（Word Cnt） & 0.4891 & 0.4924 \\
+		加权词频统计（Wgt Word Cnt） & 0.5099 & 0.5132 \\
+		2-gram CNN \citep{yang2015wikiqa} & 0.6520 & 0.6652 \\
+		AP-CNN \citep{santos2016attentive} & 0.6886 & 0.6957 \\
+		Attentive LSTM \citep{miao2015neural} & 0.6886 & 0.7069 \\
+		Attentive CNN \citep{yin2015convolutional} & 0.6921 & 0.7108 \\
+		L.D.C. \citep{wang2016sentence} & 0.7058 & 0.7226 \\
+		\hline
+      		记忆网络（Memory Network） & 0.5170 & 0.5236 \\
+      		\textbf{键值记忆网络（Key-Value Memory Network）} & \textbf{0.7069} & \textbf{0.7265} \\
+    	\end{tabular}
+    	}}
+    	\caption{
+	\label{tab:wikiqares}
+              { {\sc WikiQA} 测试集评测结果。}}
+  	\end{center}
+\end{table}
+
+\subsection{WikiQA} \label{sec:wikiqa}
+
+{\sc WikiQA} \citep{yang2015wikiqa} 是一个利用维基百科作为知识源进行答案句选择的现有数据集。该任务的目标是：给定一个问题，从维基百科文档中选出最能回答该问题的句子；其性能通过候选答案排序集合的平均精度均值（MAP）和平均倒数排名（MRR）来衡量。该数据集采用了预构建的信息检索步骤，因而为每个问题提供了一组固定的候选句子，模型无需对整个维基百科进行全量排序。与 \WikiMovies 相比，{\sc WikiQA} 的训练集规模较小（约 1000 个样本），但主题更为广泛（涵盖整个维基百科，而非仅限于电影），且问题只能通过阅读文档来回答，因此无法与使用KB的情形进行对比。然而，已有大量方法在 {\sc WikiQA} 上进行了评测，因而提供了一个有价值的基准，用以检验在 \WikiMovies 上得出的结论能否迁移至 {\sc WikiQA}，尤其是键值记忆网络（KV-MemNN）的性能表现。
+
+由于训练集规模有限，我们遵循许多先前研究的做法 \citep{yang2015wikiqa,santos2016attentive,miao2015neural}，在训练 KV-MemNN 之前对词向量（矩阵 $A$ 与 $B$，约束为两者相同）进行了预训练。为此我们采用了监督式嵌入（Supervised Embeddings）\citep{dodge2015evaluating}，在整个维基百科上进行训练，将输入视为随机抽取的句子，目标则设为其后续句子。随后，我们引入 Dropout 正则化来训练 KV-MemNN：对问题、记忆表示与答案中的词汇进行随机采样丢弃，并在开发集上选定最优 Dropout 率。最后，同样遵循其他成功方法 \citep{yin2015convolutional} 的做法，我们将我们的模型与问题和答案之间的词汇精确匹配特征相结合。由于候选句已被预先筛选，此处未采用键哈希（Key Hashing）。在记忆表示方面，我们采用窗口级表示（在开发集上的最优选择为 $W=7$）作为键，并将整个句子作为值，因为值需要与答案相匹配，而在此任务中答案为一个句子。此外，在该表示中，文本中的所有数字以及问题中的短语“how many”均被替换为特征“\texttt{\_number\_}”。KV-MemNN 的最优跳数选择同样为 $H=2$。
+
+实验结果如表~\ref{tab:wikiqares} 所示。键值记忆网络（KV-MemNN）优于众多其他方法，尽管其与 \cite{wang2016sentence} 提出的 L.D.C. 方法的结果十分接近。而无法轻易实现“窗口到句子”配对的原始记忆网络（MemNN）表现则明显逊色，这凸显了键值记忆结构的重要性。
+
+\section{结论} \label{sec:conclusion}
+\vspace{-0.5ex}
+
+我们研究了通过直接阅读文档来回答问题这一课题，并将分析重点放在此类直接方法与使用人工标注或自动构建的KB之间的差距上。我们提出了一个新模型——键值记忆网络（Key-Value Memory Networks，KV-MemNN），它有助于缩小这一差距，并在 \WikiMovies 与 {\sc WikiQA} 两个数据集上超越了若干其他方法。然而，性能上仍存在一定差距。\WikiMovies 作为一个分析工具，有助于阐明这些差距的成因。未来的工作应尝试进一步缩小这一差距。
+
+键值记忆网络是一种用途广泛（versatile）的模型，可用于阅读文档或KB并回答相关问题——从而可将关于当前任务的先验知识编码到键记忆与值记忆之中。这类模型同样可应用于其他任务中的记忆存储与读取；未来的研究应尝试将其应用于其他领域，例如完整的对话场景。
+
+\begin{thebibliography}{}
+
+\bibitem[Auer {\em et~al.}(2007)Auer, Bizer, Kobilarov, Lehmann, Cyganiak, and
+  Ives]{auer2007dbpedia}
+Auer, S., Bizer, C., Kobilarov, G., Lehmann, J., Cyganiak, R., and Ives, Z.
+  (2007).
+\newblock Dbpedia: A nucleus for a web of open data.
+\newblock In {\em Semantic Web Conference, 2007\/}.
+
+\bibitem[Bahdanau {\em et~al.}(2015)Bahdanau, Cho, and
+  Bengio]{bahdanau2014neural}
+Bahdanau, D., Cho, K., and Bengio, Y. (2015).
+\newblock Neural machine translation by jointly learning to align and
+  translate.
+\newblock In {\em ICLR, 2015\/}.
+
+\bibitem[Banko {\em et~al.}(2002)Banko, Brill, Dumais, and
+  Lin]{banko2002askmsr}
+Banko, M., Brill, E., Dumais, S., and Lin, J. (2002).
+\newblock Askmsr: Question answering using the worldwide web.
+\newblock In {\em AAAI Spring Symposium on Mining Answers from Texts and
+  Knowledge Bases, 2002\/}.
+
+\bibitem[Berant {\em et~al.}(2013)Berant, Chou, Frostig, and
+  Liang]{berant2013semantic}
+Berant, J., Chou, A., Frostig, R., and Liang, P. (2013).
+\newblock Semantic parsing on freebase from question-answer pairs.
+\newblock In {\em EMNLP, 2013\/}.
+
+\bibitem[Bollacker {\em et~al.}(2008)Bollacker, Evans, Paritosh, Sturge, and
+  Taylor]{bollacker2008freebase}
+Bollacker, K., Evans, C., Paritosh, P., Sturge, T., and Taylor, J. (2008).
+\newblock Freebase: a collaboratively created graph database for structuring
+  human knowledge.
+\newblock In {\em ACM SIGMOD International Conference on Management of Data,
+  2008\/}.
+
+\bibitem[Bordes {\em et~al.}(2014)Bordes, Chopra, and
+  Weston]{bordes2014question}
+Bordes, A., Chopra, S., and Weston, J. (2014).
+\newblock Question answering with subgraph embeddings.
+\newblock In {\em EMNLP, 2014\/}.
+
+\bibitem[Bordes {\em et~al.}(2015)Bordes, Usunier, Chopra, and
+  Weston]{bordes2015large}
+Bordes, A., Usunier, N., Chopra, S., and Weston, J. (2015).
+\newblock Large-scale simple question answering with memory networks.
+\newblock {\em arXiv preprint arXiv:1506.02075\/}.
+
+\bibitem[Carlson {\em et~al.}(2010)Carlson, Betteridge, Kisiel, Settles,
+  Hruschka~Jr, and Mitchell]{carlson2010toward}
+Carlson, A., Betteridge, J., Kisiel, B., Settles, B., Hruschka~Jr, E.~R., and
+  Mitchell, T.~M. (2010).
+\newblock Toward an architecture for never-ending language learning.
+\newblock In {\em AAAI Conference on Artificial Intelligence, 2010\/}.
+
+\bibitem[Collobert {\em et~al.}(2011)Collobert, Weston, Bottou, Karlen,
+  Kavukcuoglu, and Kuksa]{senna_collobert}
+Collobert, R., Weston, J., Bottou, L., Karlen, M., Kavukcuoglu, K., and Kuksa,
+  P. (2011).
+\newblock Natural language processing (almost) from scratch.
+\newblock {\em J. Mach. Learn. Res.}, {\bf 12}, 2493--2537.
+
+\bibitem[Craven {\em et~al.}(2000)Craven, DiPasquo, Freitag, McCallum,
+  Mitchell, Nigam, and Slattery]{craven2000learning}
+Craven, M., DiPasquo, D., Freitag, D., McCallum, A., Mitchell, T., Nigam, K.,
+  and Slattery, S. (2000).
+\newblock Learning to construct knowledge bases from the world wide web.
+\newblock {\em Artificial intelligence\/}, {\bf 118}, 69--113.
+
+\bibitem[Dodge {\em et~al.}(2016)Dodge, Gane, Zhang, Bordes, Chopra, Miller,
+  Szlam, and Weston]{dodge2015evaluating}
+Dodge, J., Gane, A., Zhang, X., Bordes, A., Chopra, S., Miller, A., Szlam, A.,
+  and Weston, J. (2016).
+\newblock Evaluating prerequisite qualities for learning end-to-end dialog
+  systems.
+\newblock In {\em ICLR, 2016\/}.
+
+\bibitem[Fader {\em et~al.}(2014)Fader, Zettlemoyer, and
+  Etzioni]{fader2014open}
+Fader, A., Zettlemoyer, L., and Etzioni, O. (2014).
+\newblock Open question answering over curated and extracted knowledge bases.
+\newblock In {\em KDD, 2014\/}.
+
+\bibitem[Hill {\em et~al.}(2016)Hill, Bordes, Chopra, and
+  Weston]{hill2015goldilocks}
+Hill, F., Bordes, A., Chopra, S., and Weston, J. (2016).
+\newblock The goldilocks principle: Reading children's books with explicit
+  memory representations.
+\newblock In {\em ICLR, 2016\/}.
+
+\bibitem[Kwiatkowski {\em et~al.}(2013)Kwiatkowski, Choi, Artzi, and
+  Zettlemoyer]{kwiatkowski-EtAl:2013:EMNLP}
+Kwiatkowski, T., Choi, E., Artzi, Y., and Zettlemoyer, L. (2013).
+\newblock Scaling semantic parsers with on-the-fly ontology matching.
+\newblock In {\em EMNLP, 2013\/}.
+
+\bibitem[Manning {\em et~al.}(2008)Manning, Raghavan, and
+  Sch\"{u}tze]{manning2008introduction}
+Manning, C.~D., Raghavan, P., and Sch\"{u}tze, H. (2008).
+\newblock {\em Introduction to Information Retrieval\/}.
+\newblock Cambridge University Press, New York, NY, USA.
+
+\bibitem[Manning {\em et~al.}(2014)Manning, Surdeanu, Bauer, Finkel, Bethard,
+  and McClosky]{manning2014stanford}
+Manning, C.~D., Surdeanu, M., Bauer, J., Finkel, J., Bethard, S.~J., and
+  McClosky, D. (2014).
+\newblock The stanford corenlp natural language processing toolkit.
+\newblock In {\em ACL: System Demonstrations, 2014\/}.
+
+\bibitem[Miao {\em et~al.}(2015)Miao, Yu, and Blunsom]{miao2015neural}
+Miao, Y., Yu, L., and Blunsom, P. (2015).
+\newblock Neural variational inference for text processing.
+\newblock {\em arXiv preprint arXiv:1511.06038\/}.
+
+\bibitem[Santos {\em et~al.}(2016)Santos, Tan, Xiang, and
+  Zhou]{santos2016attentive}
+Santos, C.~d., Tan, M., Xiang, B., and Zhou, B. (2016).
+\newblock Attentive pooling networks.
+\newblock {\em arXiv preprint arXiv:1602.03609\/}.
+
+\bibitem[Sukhbaatar {\em et~al.}(2015)Sukhbaatar, Szlam, Weston, and
+  Fergus]{sukhbaatar2015end}
+Sukhbaatar, S., Szlam, A., Weston, J., and Fergus, R. (2015).
+\newblock End-to-end memory networks.
+\newblock In {\em NIPS, 2015\/}.
+
+\bibitem[Tsai {\em et~al.}(2015)Tsai, Yih, and Burges]{tsai2015web}
+Tsai, C., Yih, W.-t., and Burges, C. (2015).
+\newblock Web-based question answering: Revisiting askmsr.
+\newblock Technical report, Technical Report MSR-TR-2015-20, Microsoft
+  Research.
+
+\bibitem[Voorhees {\em et~al.}(1999)Voorhees {\em et~al.}]{voorhees1999trec}
+Voorhees, E.~M. {\em et~al.} (1999).
+\newblock The trec-8 question answering track report.
+\newblock In {\em Trec, 1999\/}.
+
+\bibitem[Voorhees and Tice(2000)Voorhees and Tice]{voorhees2000building}
+Voorhees, E.~M. and Tice, D.~M. (2000).
+\newblock Building a question answering test collection.
+\newblock In {\em ACM SIGIR Conference on Research and Development in
+  Information Retrieval, 2000\/}.
+
+\bibitem[Wang {\em et~al.}(2007)Wang, Smith, and Mitamura]{wang2007jeopardy}
+Wang, M., Smith, N.~A., and Mitamura, T. (2007).
+\newblock What is the jeopardy model? a quasi-synchronous grammar for qa.
+\newblock In {\em EMNLP-CoNLL, 2007\/}.
+
+\bibitem[Wang {\em et~al.}(2016)Wang, Mi, and Ittycheriah]{wang2016sentence}
+Wang, Z., Mi, H., and Ittycheriah, A. (2016).
+\newblock Sentence similarity learning by lexical decomposition and
+  composition.
+\newblock {\em arXiv preprint arXiv:1602.07019\/}.
+
+\bibitem[Weston {\em et~al.}(2015)Weston, Chopra, and Bordes]{Weston14}
+Weston, J., Chopra, S., and Bordes, A. (2015).
+\newblock Memory networks.
+\newblock In {\em ICLR, 2015\/}.
+
+\bibitem[Weston {\em et~al.}(2016)Weston, Bordes, Chopra, and
+  Mikolov]{weston2015towards}
+Weston, J., Bordes, A., Chopra, S., and Mikolov, T. (2016).
+\newblock Towards ai-complete question answering: a set of prerequisite toy
+  tasks.
+\newblock In {\em ICLR, 2016\/}.
+
+\bibitem[Yang {\em et~al.}(2015)Yang, Yih, and Meek]{yang2015wikiqa}
+Yang, Y., Yih, W.-t., and Meek, C. (2015).
+\newblock Wikiqa: A challenge dataset for open-domain question answering.
+\newblock In {\em EMNLP, 2015\/}.
+
+\bibitem[Yih {\em et~al.}(2015)Yih, Chang, He, and Gao]{yih2015semantic}
+Yih, W.-t., Chang, M.-W., He, X., and Gao, J. (2015).
+\newblock Semantic parsing via staged query graph generation: Question
+  answering with knowledge base.
+\newblock In {\em ACL, 2015\/}.
+
+\bibitem[Yin and Sch{\"u}tze(2015)Yin and Sch{\"u}tze]{yin2015convolutional}
+Yin, W. and Sch{\"u}tze, H. (2015).
+\newblock Convolutional neural network for paraphrase identification.
+\newblock In {\em NACL: Human Language Technologies, 2015\/}.
+
+\end{thebibliography}
+
+\end{document}

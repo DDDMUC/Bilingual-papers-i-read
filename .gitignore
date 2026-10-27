@@ -1,0 +1,10 @@
+*.aux
+*.log
+*.out
+*.toc
+*.synctex.gz
+*.bcf
+*.run.xml
+.DS_Store
+Thumbs.db
+本地，不上云端仓库/

@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="mode-both">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>用于直接阅读文档的键值记忆网络 | Key-Value Memory Networks for Directly Reading Documents</title>
+    
+    <!-- KaTeX 数学公式渲染 CDN -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"
+            onload="renderMathInElement(document.body, {delimiters: [{left: '$$', right: '$$', display: true}, {left: '$', right: '$', display: false}]});"></script>
+
+    <style>
+        :root {
+            --primary: #0f172a;        /* 极深藏青 */
+            --accent: #2563eb;         /* 皇家蓝 */
+            --accent-hover: #1d4ed8;
+            --bg-body: #f8fafc;        /* 冷灰背景 */
+            --bg-card: #ffffff;
+            --text-main: #0f172a;
+            --text-sub: #475569;
+            --text-muted: #94a3b8;
+            --border-color: #e2e8f0;
+            --sidebar-width: 290px;
+            --bg-soft: #f8fafc;
+            --bg-hover: #f1f5f9;
+            --bg-active: #eff6ff;
+            --border-strong: #cbd5e1;
+            --heading-color: #1e293b;
+            --row-alt: #fafbfc;
+            --row-hover: #eef4ff;
+            --shadow-strong: rgba(15, 23, 42, 0.18);
+        }
+
+        body.dark {
+            --primary: #f1f5f9;
+            --accent: #60a5fa;
+            --accent-hover: #3b82f6;
+            --bg-body: #0b1220;
+            --bg-card: #111a2e;
+            --text-main: #e2e8f0;
+            --text-sub: #94a3b8;
+            --text-muted: #64748b;
+            --border-color: #24304a;
+            --bg-soft: #16203a;
+            --bg-hover: #1b2745;
+            --bg-active: #16294d;
+            --border-strong: #3b4a6b;
+            --heading-color: #e2e8f0;
+            --row-alt: #151f36;
+            --row-hover: #1c2b4d;
+            --shadow-strong: rgba(0, 0, 0, 0.4);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        html { scroll-behavior: smooth; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", Arial, sans-serif;
+            color: var(--text-main);
+            background-color: var(--bg-body);
+            line-height: 1.8;
+            font-size: 1.05rem;
+            min-height: 100vh;
+        }
+
+        .reading-progress {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 3px;
+            background: linear-gradient(90deg, var(--accent), #7c3aed);
+            transform-origin: 0 50%;
+            transform: scaleX(0);
+            z-index: 999;
+            transition: transform 0.1s ease-out;
+        }
+
+        /* 侧边栏停靠 */
+        .sidebar-dock {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            width: var(--sidebar-width);
+            background: var(--bg-card);
+            z-index: 100;
+            display: flex;
+            flex-direction: column;
+            padding: 32px 20px;
+            overflow-y: auto;
+            transition: transform 0.3s ease;
+        }
+
+        .sidebar-left { left: 0; border-right: 1px solid var(--border-color); text-align: center; }
+        .sidebar-right { right: 0; border-left: 1px solid var(--border-color); text-align: center; }
+
+        .sidebar-header {
+            flex-shrink: 0;
+            font-size: 0.92rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: var(--text-muted);
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .sidebar-header svg { width: 18px; height: 18px; stroke: var(--text-muted); }
+
+        .toc-list {
+            list-style: none;
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+        }
+
+        .toc-list li {
+            flex: 1;
+            display: flex;
+            min-height: 0;
+        }
+
+        .toc-list li + li { border-top: 1px solid var(--border-color); }
+
+        .toc-list a {
+            position: relative;
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 2px;
+            padding: 8px 12px;
+            text-decoration: none;
+            transition: background-color 0.2s ease;
+        }
+
+        .toc-list a::before {
+            content: '';
+            position: absolute;
+            left: 0;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .toc-list a:hover { background-color: var(--bg-hover); }
+        .toc-list a:hover::before, .toc-list a.active::before { height: 55%; }
+        .toc-list a:hover .toc-zh, .toc-list a.active .toc-zh { color: var(--accent); }
+
+        .toc-zh { font-size: 0.92rem; font-weight: 600; color: var(--text-sub); }
+        .toc-en { font-size: 0.72rem; font-weight: 400; color: var(--text-muted); }
+
+        /* 底部署名卡片：「暮迟」 */
+        .toc-profile {
+            border-top: 1px solid var(--border-color);
+            padding-top: 18px;
+        }
+
+        .toc-profile-card {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            padding: 14px;
+            border-radius: 16px;
+            text-align: center;
+            background: linear-gradient(135deg, #5b8cff 0%, #8d7bff 30%, #c084fc 60%, #e9c6ff 100%) padding-box,
+                        linear-gradient(135deg, var(--accent), #7c3aed) border-box;
+            border: 1px solid transparent;
+            box-shadow: 0 4px 16px -10px var(--shadow-strong);
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease;
+        }
+
+        .toc-profile-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px -12px var(--shadow-strong);
+        }
+
+        .toc-profile-rule {
+            display: block;
+            width: 24px;
+            height: 2px;
+            border-radius: 2px;
+            background: linear-gradient(90deg, var(--accent), #7c3aed);
+            transform-origin: center;
+            transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+
+        .toc-profile-card:hover .toc-profile-rule { transform: scaleX(1.6); }
+
+        .profile-name {
+            font-size: 1.35rem;
+            font-weight: 700;
+            line-height: 1.3;
+            letter-spacing: 0.28em;
+            text-indent: 0.28em;
+            color: var(--text-main);
+        }
+
+        body.dark .toc-profile-card {
+            background: linear-gradient(135deg, #26448f 0%, #42309a 30%, #6b2fa0 60%, #8643b5 100%) padding-box,
+                        linear-gradient(135deg, #3b82f6, #8b5cf6) border-box;
+        }
+
+        /* 语言控制台 */
+        .lang-control-panel {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .lang-btns { display: flex; flex-direction: column; gap: 10px; }
+
+        .lang-btn {
+            position: relative;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-soft);
+            color: var(--text-sub);
+            font-weight: 600;
+            font-size: 0.88rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            text-align: left;
+        }
+
+        .lang-btn::before {
+            content: '';
+            position: absolute;
+            left: -1px;
+            top: 50%;
+            width: 3px;
+            height: 0;
+            border-radius: 0 3px 3px 0;
+            background: var(--accent);
+            transform: translateY(-50%);
+            transition: height 0.2s ease;
+        }
+
+        .lang-btn:hover { background: var(--bg-hover); border-color: var(--border-strong); }
+
+        .lang-btn.active {
+            background: var(--primary);
+            color: #ffffff;
+            border-color: var(--primary);
+            box-shadow: 0 6px 16px var(--shadow-strong);
+        }
+
+        body.dark .lang-btn.active { background: var(--accent); border-color: var(--accent); }
+        .lang-btn.active::before { height: 60%; }
+
+        .lang-badge {
+            flex-shrink: 0;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.72rem;
+            font-weight: 700;
+            background: #eef2ff;
+            color: #4f46e5;
+            border: 1px solid #e0e7ff;
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-badge {
+            background: rgba(255, 255, 255, 0.14);
+            color: #ffffff;
+            border-color: rgba(255, 255, 255, 0.35);
+        }
+
+        .lang-label { flex: 1; display: flex; flex-direction: column; line-height: 1.35; min-width: 0; }
+        .lang-name { font-size: 0.88rem; font-weight: 600; }
+        .lang-sub { font-size: 0.7rem; font-weight: 400; color: var(--text-muted); }
+        .lang-btn.active .lang-sub { color: rgba(255, 255, 255, 0.72); }
+
+        .lang-check {
+            flex-shrink: 0;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.68rem;
+            background: var(--accent);
+            color: #ffffff;
+            opacity: 0;
+            transform: scale(0.4);
+            transition: all 0.2s ease;
+        }
+
+        .lang-btn.active .lang-check { opacity: 1; transform: scale(1); }
+
+        /* 右侧底部工具箱（字号、主题） */
+        .reader-tools {
+            margin-top: 24px;
+            padding-top: 18px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .tool-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            color: var(--text-sub);
+        }
+
+        .tool-btn {
+            background: var(--bg-soft);
+            border: 1px solid var(--border-color);
+            color: var(--text-main);
+            padding: 5px 10px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .tool-btn:hover { background: var(--bg-hover); border-color: var(--accent); }
+
+        /* 主体内容排版 */
+        .main-content {
+            width: calc(100% - (var(--sidebar-width) * 2) - 80px);
+            max-width: 1080px;
+            margin: 36px auto 60px auto;
+            background: var(--bg-card);
+            border-radius: 12px;
+            padding: 56px 64px;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.03);
+        }
+
+        .paper-header {
+            text-align: center;
+            margin-bottom: 40px;
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 32px;
+        }
+
+        .title-zh { font-size: 1.85rem; font-weight: 800; color: var(--accent); margin-bottom: 12px; line-height: 1.3; }
+        .title-en { font-size: 1.35rem; font-weight: 600; color: var(--text-sub); line-height: 1.35; margin-bottom: 22px; }
+
+        .author-list { font-size: 0.98rem; color: var(--text-main); margin-bottom: 8px; font-weight: 600; }
+        .affil-list { font-size: 0.88rem; color: var(--text-muted); margin-bottom: 14px; }
+        .badge-venue {
+            display: inline-block;
+            background: var(--bg-hover);
+            color: var(--text-sub);
+            font-size: 0.85rem;
+            font-weight: 600;
+            padding: 4px 16px;
+            border-radius: 20px;
+            border: 1px solid var(--border-color);
+        }
+
+        /* 摘要框 */
+        .abstract-card {
+            background-color: var(--bg-soft);
+            border-left: 4px solid var(--accent);
+            padding: 24px 30px;
+            border-radius: 0 8px 8px 0;
+            margin-bottom: 40px;
+        }
+
+        .abstract-title { font-size: 1.15rem; font-weight: 700; color: var(--primary); margin-bottom: 12px; }
+
+        /* 章节与段落 */
+        section { margin-bottom: 44px; }
+        h2 {
+            font-size: 1.45rem;
+            font-weight: 700;
+            color: var(--heading-color);
+            border-bottom: 2px solid var(--border-color);
+            padding-bottom: 8px;
+            margin-bottom: 22px;
+        }
+
+        .para-block {
+            margin-bottom: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .p-zh {
+            font-size: 1.05rem;
+            color: var(--text-main);
+            line-height: 1.85;
+            text-align: justify;
+        }
+
+        .p-en {
+            font-size: 0.98rem;
+            color: var(--text-sub);
+            line-height: 1.75;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif;
+            text-align: justify;
+        }
+
+        .mode-zh .p-en { display: none !important; }
+        .mode-en .p-zh { display: none !important; }
+
+        .cite-link {
+            color: var(--accent);
+            text-decoration: none;
+            font-weight: 600;
+            padding: 0 2px;
+        }
+        .cite-link:hover { text-decoration: underline; }
+
+        /* 子标题与小节 */
+        h3 {
+            font-size: 1.25rem;
+            font-weight: 700;
+            color: var(--heading-color);
+            margin-top: 32px;
+            margin-bottom: 16px;
+            padding-bottom: 6px;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        .subheading-title {
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: var(--accent);
+            margin-top: 22px;
+            margin-bottom: 8px;
+            padding-left: 10px;
+            border-left: 3px solid var(--accent);
+        }
+
+        /* 插图与图注 */
+        .paper-figure {
+            margin: 28px 0;
+            text-align: center;
+            background: var(--bg-soft);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .paper-figure img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            background: #ffffff;
+            padding: 12px;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
+        }
+
+        .paper-figure figcaption {
+            margin-top: 14px;
+            font-size: 0.92rem;
+            line-height: 1.6;
+            text-align: left;
+        }
+
+        .paper-figure .caption-zh { font-weight: 600; color: var(--text-main); margin-bottom: 4px; }
+        .paper-figure .caption-en { font-size: 0.88rem; color: var(--text-muted); }
+        .mode-zh .caption-en { display: none !important; }
+        .mode-en .caption-zh { display: none !important; }
+
+        /* 表格与多源对比卡片 */
+        .paper-table {
+            margin: 28px 0;
+            background: var(--bg-soft);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px;
+        }
+
+        .table-caption {
+            margin-bottom: 16px;
+            font-size: 0.95rem;
+            line-height: 1.6;
+        }
+
+        .table-caption .caption-zh { font-weight: 600; color: var(--text-main); display: block; margin-bottom: 4px; }
+        .table-caption .caption-en { font-size: 0.88rem; color: var(--text-muted); display: block; }
+        .mode-zh .table-caption .caption-en { display: none !important; }
+        .mode-en .table-caption .caption-zh { display: none !important; }
+
+        .table-card-grid {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .table-section-box {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02);
+        }
+
+        .table-section-header {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 10px 14px;
+            background: var(--bg-hover);
+            border-bottom: 1px solid var(--border-color);
+            font-size: 0.9rem;
+        }
+
+        .section-badge {
+            font-size: 0.72rem;
+            font-weight: 700;
+            padding: 2px 8px;
+            border-radius: 4px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .doc-badge { background: #dbeafe; color: #1d4ed8; }
+        .kb-badge { background: #fee2e2; color: #b91c1c; }
+        .ie-badge { background: #fef3c7; color: #b45309; }
+        .qa-badge { background: #d1fae5; color: #047857; }
+
+        body.dark .doc-badge { background: #1e3a8a; color: #bfdbfe; }
+        body.dark .kb-badge { background: #7f1d1d; color: #fecaca; }
+        body.dark .ie-badge { background: #78350f; color: #fde68a; }
+        body.dark .qa-badge { background: #064e3b; color: #a7f3d0; }
+
+        .section-title-zh { font-weight: 700; color: var(--text-main); }
+        .section-title-en { font-size: 0.82rem; color: var(--text-muted); }
+        .mode-zh .section-title-en { display: none !important; }
+        .mode-en .section-title-zh { display: none !important; }
+
+        .table-section-body {
+            padding: 14px 16px;
+            font-size: 0.92rem;
+            line-height: 1.65;
+        }
+
+        .mono-list, .q-list {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+            font-size: 0.88rem;
+        }
+
+        .entry-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 5px 0;
+            border-bottom: 1px dashed var(--border-color);
+        }
+        .entry-row:last-child { border-bottom: none; }
+
+        .entry-note {
+            color: var(--text-muted);
+            font-size: 0.82rem;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            margin-left: 6px;
+        }
+
+        .q-orig {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-style: italic;
+            margin-left: 6px;
+        }
+
+        .text-doc { color: #1e3a8a; }
+        .text-kb { color: #991b1b; }
+        .text-ie { color: #92400e; }
+        .text-qa { color: #065f46; }
+
+        body.dark .text-doc { color: #93c5fd; }
+        body.dark .text-kb { color: #fca5a5; }
+        body.dark .text-ie { color: #fcd34d; }
+        body.dark .text-qa { color: #6ee7b7; }
+
+        /* 脚注 */
+        .footnote-block {
+            margin-top: 24px;
+            padding-top: 14px;
+            border-top: 1px dashed var(--border-color);
+            font-size: 0.82rem;
+            color: var(--text-muted);
+            line-height: 1.6;
+        }
+        .footnote-item { margin-bottom: 6px; }
+
+        /* 学术评测数据表 */
+        .academic-table-wrap {
+            margin: 24px 0 28px 0;
+            background: var(--bg-soft);
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 20px 24px;
+            overflow-x: auto;
+        }
+
+        .academic-table {
+            width: 100%;
+            max-width: 820px;
+            margin: 0 auto;
+            border-collapse: collapse;
+            font-size: 0.92rem;
+            line-height: 1.55;
+            background: var(--bg-card);
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+        }
+
+        .academic-table th, .academic-table td {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--border-color);
+            vertical-align: middle;
+        }
+
+        .academic-table thead th {
+            background: var(--bg-hover);
+            font-weight: 700;
+            color: var(--text-main);
+            border-bottom: 2px solid var(--border-strong);
+            text-align: center;
+        }
+
+        .academic-table thead th:first-child,
+        .academic-table tbody td:first-child {
+            text-align: left;
+        }
+
+        .academic-table tbody td {
+            text-align: center;
+            color: var(--text-main);
+        }
+
+        .academic-table tbody tr:hover {
+            background: var(--bg-hover);
+        }
+
+        .academic-table tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .highlight-row {
+            background: rgba(99, 102, 241, 0.06);
+            font-weight: 700;
+        }
+
+        body.dark .highlight-row {
+            background: rgba(129, 140, 248, 0.12);
+        }
+
+        .th-zh, .td-zh { display: block; font-weight: 600; color: var(--text-main); }
+        .th-en, .td-en { display: block; font-size: 0.78rem; color: var(--text-muted); font-weight: 400; }
+        .mode-zh .th-en, .mode-zh .td-en { display: none !important; }
+        .mode-en .th-zh, .mode-en .td-zh { display: none !important; }
+
+        /* 步骤列表与公式 */
+        .step-list {
+            margin: 12px 0 18px 24px;
+            padding-left: 0;
+            list-style-type: disc;
+        }
+
+        .step-list li {
+            margin-bottom: 16px;
+        }
+
+        .katex-display {
+            margin: 14px 0 !important;
+            overflow-x: auto;
+            overflow-y: hidden;
+            padding: 6px 0;
+        }
+
+        /* 待翻译章节占位卡片 */
+        .placeholder-card {
+            background: var(--bg-soft);
+            border: 1px dashed var(--border-strong);
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.92rem;
+            margin: 16px 0;
+        }
+
+        /* 响应式适配 */
+        @media (max-width: 1280px) {
+            .sidebar-dock { display: none; }
+            .main-content { width: 92%; max-width: 900px; padding: 36px 28px; }
+        }
+    </style>
+</head>
+<body class="mode-both">
+
+    <!-- 顶部滚动进度条 -->
+    <div class="reading-progress" aria-hidden="true"></div>
+
+    <!-- 左侧栏：目录导航 -->
+    <aside class="sidebar-dock sidebar-left">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h7" />
+            </svg>
+            <span>目录导航</span>
+        </div>
+        <nav>
+            <ul class="toc-list">
+                <li><a href="#abstract">
+                    <span class="toc-zh">摘要</span>
+                    <span class="toc-en">Abstract</span>
+                </a></li>
+                <li><a href="#sec-1" class="active">
+                    <span class="toc-zh">1. 引言</span>
+                    <span class="toc-en">Introduction</span>
+                </a></li>
+                <li><a href="#sec-2">
+                    <span class="toc-zh">2. 相关工作</span>
+                    <span class="toc-en">Related Work</span>
+                </a></li>
+                <li><a href="#sec-3">
+                    <span class="toc-zh">3. 键值记忆网络</span>
+                    <span class="toc-en">Key-Value MemNN</span>
+                </a></li>
+                <li><a href="#sec-4">
+                    <span class="toc-zh">4. WikiMovies 基准</span>
+                    <span class="toc-en">WikiMovies Benchmark</span>
+                </a></li>
+                <li><a href="#sec-5">
+                    <span class="toc-zh">5. 实验分析</span>
+                    <span class="toc-en">Experiments</span>
+                </a></li>
+                <li><a href="#sec-6">
+                    <span class="toc-zh">6. 结论</span>
+                    <span class="toc-en">Conclusion</span>
+                </a></li>
+                <li><a href="#references">
+                    <span class="toc-zh">参考文献</span>
+                    <span class="toc-en">References</span>
+                </a></li>
+                <!-- 底部署名卡片：「暮迟」 -->
+                <li class="toc-profile">
+                    <div class="toc-profile-card">
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                        <span class="profile-name">暮迟</span>
+                        <span class="toc-profile-rule" aria-hidden="true"></span>
+                    </div>
+                </li>
+            </ul>
+        </nav>
+    </aside>
+
+    <!-- 右侧栏：语言控制与阅读偏好 -->
+    <aside class="sidebar-dock sidebar-right">
+        <div class="sidebar-header">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="m5 8 6 6M4 14l6-6 2 2M2 5h12M7 2v3M22 22l-5-10-5 10M14 18h6" />
+            </svg>
+            <span>语言控制</span>
+        </div>
+        <div class="lang-control-panel">
+            <div class="lang-btns">
+                <button class="lang-btn" onclick="setMode('zh', this)">
+                    <span class="lang-badge">中</span>
+                    <span class="lang-label">
+                        <span class="lang-name">中文模式</span>
+                        <span class="lang-sub">仅简体中文</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn" onclick="setMode('en', this)">
+                    <span class="lang-badge">EN</span>
+                    <span class="lang-label">
+                        <span class="lang-name">英文模式</span>
+                        <span class="lang-sub">English Only</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+                <button class="lang-btn active" onclick="setMode('both', this)">
+                    <span class="lang-badge">双</span>
+                    <span class="lang-label">
+                        <span class="lang-name">双语对照</span>
+                        <span class="lang-sub">中英并行段落</span>
+                    </span>
+                    <span class="lang-check">✓</span>
+                </button>
+            </div>
+
+            <div class="reader-tools">
+                <div class="tool-row">
+                    <span>字号缩放</span>
+                    <div>
+                        <button class="tool-btn" onclick="adjustFontSize(-0.05)">A⁻</button>
+                        <span id="fs-value" style="font-weight:700; margin: 0 4px;">100%</span>
+                        <button class="tool-btn" onclick="adjustFontSize(0.05)">A⁺</button>
+                    </div>
+                </div>
+                <div class="tool-row">
+                    <span>主题模式</span>
+                    <button class="tool-btn" onclick="toggleTheme()">🌓 浅色 / 深色</button>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- 论文正文主体 -->
+    <main class="main-content">
+        <header class="paper-header">
+            <h1 class="title-zh">用于直接阅读文档的键值记忆网络</h1>
+            <div class="title-en">Key-Value Memory Networks for Directly Reading Documents</div>
+            <div class="author-list">
+                Alexander H. Miller<sup>1</sup>, Adam Fisch<sup>1</sup>, Jesse Dodge<sup>1,2</sup>, Amir-Hossein Karimi<sup>1</sup>, Antoine Bordes<sup>1</sup>, Jason Weston<sup>1</sup>
+            </div>
+            <div class="affil-list">
+                <sup>1</sup>Facebook AI Research (FAIR) &nbsp;|&nbsp; <sup>2</sup>Language Technologies Institute, Carnegie Mellon University (CMU)
+            </div>
+            <span class="badge-venue">EMNLP 2016 · arXiv:1606.03126</span>
+        </header>
+
+        <!-- 摘要 -->
+        <section id="abstract" class="abstract-card">
+            <div class="abstract-title">摘要 / Abstract</div>
+            <div class="para-block">
+                <p class="p-zh">直接阅读文档并据此回答问题是一项尚未解决的挑战。为规避这一固有难点，问答（QA）领域此前主要转向利用知识库（Knowledge Bases，后称KB），事实证明这种方法相当有效。然而，KB 往往受困于限制性过强的模式（schema），无法支持某些类型的答案，且内容过于稀疏，例如维基百科（Wikipedia）包含的信息远比 Freebase 丰富。在本文中，我们提出了一种新方法：<strong>键值记忆网络（Key-Value Memory Networks，KV-MemNN）</strong>，它通过在记忆读取操作的寻址阶段（Addressing）与输出阶段（Output）采用不同的编码方式，使得直接阅读文档变得更加切实可行。为了在统一框架下对比使用KB、信息抽取（IE）以及直接阅读维基百科文档的效果，我们构建了一个分析评测工具——<strong>WikiMovies</strong>，一个在电影领域同时包含原始文本与预处理KB的问答数据集。我们的方法缩小了这三种设置之间的性能差距。此外，该方法在现有的 <strong>WikiQA</strong> 基准测试中也取得了当前最优（state-of-the-art, SOTA）结果。</p>
+                <p class="p-en">Directly reading documents and being able to answer questions from them is an unsolved challenge. To avoid its inherent difficulty, question answering (QA) has been directed towards using Knowledge Bases (KBs) instead, which has proven effective. Unfortunately KBs often suffer from being too restrictive, as the schema cannot support certain types of answers, and too sparse, e.g. Wikipedia contains much more information than Freebase. In this work we introduce a new method, <strong>Key-Value Memory Networks</strong>, that makes reading documents more viable by utilizing different encodings in the addressing and output stages of the memory read operation. To compare using KBs, information extraction or Wikipedia documents directly in a single framework we construct an analysis tool, <strong>WikiMovies</strong>, a QA dataset that contains raw text alongside a preprocessed KB, in the domain of movies. Our method reduces the gap between all three settings. It also achieves state-of-the-art results on the existing <strong>WikiQA</strong> benchmark.</p>
+            </div>
+        </section>
+
+        <!-- 1. 引言 -->
+        <section id="sec-1">
+            <h2>1. 引言 / Introduction</h2>
+
+            <div class="para-block">
+                <p class="p-zh">问答（QA）是自然语言处理（后称NLP）领域中一个长期研究课题。最早的问答系统尝试通过直接阅读文档来回答问题 <a href="#ref-voorhees2000" class="cite-link">(Voorhees and Tice, 2000)</a>。诸如 Freebase <a href="#ref-bollacker2008" class="cite-link">(Bollacker et al., 2008)</a> 等大规模KB的发展，促使信息被组织成结构化的形式，推动了近期的研究进展：研究重心转向将自然语言问题转换为逻辑形式，并据此查询KB数据库以检索答案 <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013</a>; <a href="#ref-kwiatkowski2013" class="cite-link">Kwiatkowski et al., 2013</a>; <a href="#ref-fader2014" class="cite-link">Fader et al., 2014)</a>。</p>
+                <p class="p-en">Question answering (QA) has been a long standing research problem in natural language processing, with the first systems attempting to answer questions by directly reading documents <a href="#ref-voorhees2000" class="cite-link">(Voorhees and Tice, 2000)</a>. The development of large-scale Knowledge Bases (KBs) such as Freebase <a href="#ref-bollacker2008" class="cite-link">(Bollacker et al., 2008)</a> helped organize information into structured forms, prompting recent progress to focus on answering questions by converting them into logical forms that can be used to query such databases <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013</a>; <a href="#ref-kwiatkowski2013" class="cite-link">Kwiatkowski et al., 2013</a>; <a href="#ref-fader2014" class="cite-link">Fader et al., 2014)</a>.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">然而，KB存在固有局限，一是其不可避免的不完整性，二是其固定的模式无法支持所有多样化的答案形式。尽管信息抽取（Information Extraction，后称IE）技术 <a href="#ref-craven2000" class="cite-link">(Craven et al., 2000)</a> 旨在填补KB中缺失的信息，但它既不够准确也不够可靠；因此，诸如维基百科（Wikipedia）等原始文本资源和文档集合所包含的信息总量将始终超过KB。因此，即便KB在封闭领域问题上能够令人满意，它们也很难扩展到能够回答任意主题的通用问题。基于这一观察，我们在本文中着重研究<strong>直接通过阅读文档来进行回答</strong>的问题。</p>
+                <p class="p-en">Unfortunately, KBs have intrinsic limitations such as their inevitable incompleteness and fixed schemas that cannot support all varieties of answers. Since information extraction (IE) <a href="#ref-craven2000" class="cite-link">(Craven et al., 2000)</a>, intended to fill in missing information in KBs, is neither accurate nor reliable enough, collections of raw textual resources and documents such as Wikipedia will always contain more information. As a result, even if KBs can be satisfactory for closed-domain problems, they are unlikely to scale up to answer general questions on any topic. Starting from this observation, in this work we study the problem of answering by directly reading documents.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">从普通文本直接检索答案比从KB中检索困难得多，因为文本信息的结构化程度极低，表述间接、含糊，并且答案通常分散在多篇文档之中。这解释了为什么使用令人满意的KB（通常只在封闭领域可用）要比使用原始文本更受青睐。我们认为，在尝试提供超出KB范围的答案之前，基于文档的QA系统应先在同类封闭领域中达到与基于KB的系统相当的性能；在这些领域中，清晰的比较和评估是可行的。为此，本文推出了一个全新的分析工具——<strong>WikiMovies</strong>，它可用于评估当知识源从KB切换到非结构化文档时，QA系统的性能表现。WikiMovies 包含约 10 万个电影领域相关的问答对，其设计使之能以下面任一方式回答：一个完美的 KB（基于 OMDb）、维基百科页面、通过对这些页面运行工程化IE流水线所得到的一个不完美的 KB。</p>
+                <p class="p-en">Retrieving answers directly from text is harder than from KBs because information is far less structured, is indirectly and ambiguously expressed, and is usually scattered across multiple documents. This explains why using a satisfactory KB—typically only available in closed domains—is preferred over raw text. We postulate that before trying to provide answers that are not in KBs, document-based QA systems should first reach KB-based systems' performance in such closed domains, where clear comparison and evaluation is possible. To this end, this paper introduces <strong>WikiMovies</strong>, a new analysis tool that allows for measuring the performance of QA systems when the knowledge source is switched from a KB to unstructured documents. WikiMovies contains ~100k questions in the movie domain, and was designed to be answerable by using either a perfect KB (based on OMDb), Wikipedia pages or an imperfect KB obtained through running an engineered IE pipeline on those pages.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">人们想要弥合使用KB与直接阅读文档之间的差距，可惜仍缺乏合适的机器学习算法。在本文，我们提出了<strong>键值记忆网络（Key-Value Memory Network，后称KV-MemNN）</strong>，这是一种拓展了原始记忆网络（Memory Network，后称MemNN）<a href="#ref-sukhbaatar2015" class="cite-link">(Sukhbaatar et al., 2015)</a> 的新型神经网络架构，能适用于上述任一知识源。KV-MemNN 在执行QA时，先将事实存储在键-值（key-value，后称KV）结构的记忆中，再对其推理以预测答案。该记忆结构的设计使模型学会用“键”（Key，后称K）针对输入问题寻址相关记忆槽，随后返回对应的“值”（Value，后称V）。这种结构使模型能够为特定任务编码先验知识，利用键与值之间可能复杂的变换，同时仍能通过随机梯度下降（stochastic gradient descent，后称SGD）和标准反向传播进行端到端训练。</p>
+                <p class="p-en">To bridge the gap between using a KB and reading documents directly, we still lack appropriate machine learning algorithms. In this work we propose the <strong>Key-Value Memory Network (KV-MemNN)</strong>, a new neural network architecture that generalizes the original Memory Network <a href="#ref-sukhbaatar2015" class="cite-link">(Sukhbaatar et al., 2015)</a> and can work with either knowledge source. The KV-MemNN performs QA by first storing facts in a key-value structured memory before reasoning on them in order to predict an answer. The memory is designed so that the model learns to use keys to address relevant memories with respect to the question, whose corresponding values are subsequently returned. This structure allows the model to encode prior knowledge for the considered task and to leverage possibly complex transforms between keys and values, while still being trained using standard backpropagation via stochastic gradient descent.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">我们在 WikiMovies 上的实验表明：得益于其KV记忆，KV-MemNN 的表现始终优于原始MemNN，并缩小了——从人工标注KB回答、从自动抽取KB回答、直接阅读维基百科回答——这三者之间的性能差距。我们在WikiQA <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a>进一步证实了我们的发现，那是另一个无可用KB的维基百科QA基准。我们利用它证明：KV-MemNN 达到了当前最优（state-of-the-art, SOTA）水准，超越了最新的注意力机制神经网络模型。</p>
+                <p class="p-en">Our experiments on WikiMovies indicate that, thanks to its key-value memory, the KV-MemNN consistently outperforms the original Memory Network, and reduces the gap between answering from a human-annotated KB, from an automatically extracted KB or from directly reading Wikipedia. We confirm our findings on <strong>WikiQA</strong> <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a>, another Wikipedia-based QA benchmark where no KB is available, where we demonstrate that KV-MemNN can reach state-of-the-art results—surpassing the most recent attention-based neural network models.</p>
+            </div>
+        </section>
+
+        <!-- 2. 相关工作 -->
+        <section id="sec-2">
+            <h2>2. 相关工作 / Related Work</h2>
+
+            <div class="para-block">
+                <p class="p-zh">早期的QA系统基于信息检索，旨在返回包含答案的文本片段 <a href="#ref-voorhees2000" class="cite-link">(Voorhees and Tice, 2000</a>; <a href="#ref-banko2002" class="cite-link">Banko et al., 2002)</a>，但在问题复杂度与回答覆盖面上均存在局限。大规模KB的建立 <a href="#ref-auer2007" class="cite-link">(Auer et al., 2007</a>; <a href="#ref-bollacker2008" class="cite-link">Bollacker et al., 2008)</a> 催生了一类基于语义解析的新型QA方法 <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013</a>; <a href="#ref-kwiatkowski2013" class="cite-link">Kwiatkowski et al., 2013</a>; <a href="#ref-fader2014" class="cite-link">Fader et al., 2014</a>; <a href="#ref-yih2015" class="cite-link">Yih et al., 2015)</a>，能够针对复杂的组合型问题给出精确答案。然而，由于KB数据过于稀疏，核心挑战便从“寻找答案”转变为“开发高效的IE方法以自动扩充KB” <a href="#ref-craven2000" class="cite-link">(Craven et al., 2000</a>; <a href="#ref-carlson2010" class="cite-link">Carlson et al., 2010)</a>——这绝非易事。</p>
+                <p class="p-en">Early QA systems were based on information retrieval and were designed to return snippets of text containing an answer <a href="#ref-voorhees2000" class="cite-link">(Voorhees and Tice, 2000</a>; <a href="#ref-banko2002" class="cite-link">Banko et al., 2002)</a>, with limitations in terms of question complexity and response coverage. The creation of large-scale KBs <a href="#ref-auer2007" class="cite-link">(Auer et al., 2007</a>; <a href="#ref-bollacker2008" class="cite-link">Bollacker et al., 2008)</a> have led to the development of a new class of QA methods based on semantic parsing <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013</a>; <a href="#ref-kwiatkowski2013" class="cite-link">Kwiatkowski et al., 2013</a>; <a href="#ref-fader2014" class="cite-link">Fader et al., 2014</a>; <a href="#ref-yih2015" class="cite-link">Yih et al., 2015)</a> that can return precise answers to complicated compositional questions. Due to the sparsity of KB data, however, the main challenge shifts from finding answers to developing efficient information extraction methods to populate KBs automatically <a href="#ref-craven2000" class="cite-link">(Craven et al., 2000</a>; <a href="#ref-carlson2010" class="cite-link">Carlson et al., 2010)</a>—not an easy problem.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">正因如此，近期的研究开始重回“直接从文本中回答”的最初设定，并采用了诸如基于经典 TREC 资源 <a href="#ref-voorhees1999" class="cite-link">(Voorhees, 1999)</a> 的 TrecQA <a href="#ref-wang2007" class="cite-link">(Wang et al., 2007)</a>，以及提取自维基百科的 WikiQA <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a> 等数据集。这两个基准都围绕“答案句选择”任务展开：系统只需在文档集合中定位包含正确答案的句子，而不必像基于KB的系统那样返回具体答案实体。遗憾的是，这些数据集规模过小（仅数百个样本），且由于这种“答案句选择”的任务设定，无法直接对比“基于KB回答”与“基于纯文本回答”。利用与 Dodge 等人 <a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2015)</a> 对话数据集类似的资源，我们推出的全新基准 WikiMovies 弥补了这两大缺陷：它提供了一个体量庞大的问答对语料库，其中的问题既可以通过KB回答，也可以通过对应的文档集回答。</p>
+                <p class="p-en">For this reason, recent initiatives are returning to the original setting of directly answering from text using datasets like <strong>TrecQA</strong> <a href="#ref-wang2007" class="cite-link">(Wang et al., 2007)</a>, which is based on classical <strong>TREC</strong> resources <a href="#ref-voorhees1999" class="cite-link">(Voorhees, 1999)</a>, and <strong>WikiQA</strong> <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a>, which is extracted from Wikipedia. Both benchmarks are organized around the task of answer sentence selection, where a system must identify the sentence containing the correct answer in a collection of documents, but need not return the actual answer as a KB-based system would do. Unfortunately, these datasets are very small (hundreds of examples) and, because of their answer selection setting, do not offer the option to directly compare answering from a KB against answering from pure text. Using similar resources as the dialog dataset of <a href="#ref-dodge2015" class="cite-link">Dodge et al. (2015)</a>, our new benchmark <strong>WikiMovies</strong> addresses both deficiencies by providing a substantial corpus of question-answer pairs that can be answered by either using a KB or a corresponding set of documents.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">尽管像 AskMSR <a href="#ref-banko2002" class="cite-link">(Banko et al., 2002)</a> 这类经典的流水线QA系统近期被重新审视 <a href="#ref-tsai2015" class="cite-link">(Tsai et al., 2015)</a>，但在 TrecQA 和 WikiQA 上取得的最佳公开结果，均来自卷积神经网络 <a href="#ref-santos2016" class="cite-link">(dos Santos et al., 2016</a>; <a href="#ref-yin2015" class="cite-link">Yin and Sch&uuml;tze, 2015</a>; <a href="#ref-wang2016" class="cite-link">Wang et al., 2016)</a> 或循环神经网络 <a href="#ref-miao2015" class="cite-link">(Miao et al., 2015)</a>——两者通常都引入了受 Bahdanau 等人 <a href="#ref-bahdanau2014" class="cite-link">(Bahdanau et al., 2014)</a> 启发的注意力机制。在本文中，我们提出了 KV-MemNN 系列模型，这是一类在由 $(key, value)$ 键值对构成的符号记忆上运行的记忆网络模型。现有的基于注意力机制的QA神经网络架构均未采用过此类结构化记忆。正如后文所示，它赋予了模型在编码知识源时更大的灵活性，并有助于缩小“直接阅读文档回答”与“从KB回答”之间的差距。</p>
+                <p class="p-en">Even though standard pipeline QA systems like AskMSR <a href="#ref-banko2002" class="cite-link">(Banko et al., 2002)</a> have been recently revisited <a href="#ref-tsai2015" class="cite-link">(Tsai et al., 2015)</a>, the best published results on <strong>TrecQA</strong> and <strong>WikiQA</strong> have been obtained by either convolutional neural networks <a href="#ref-santos2016" class="cite-link">(dos Santos et al., 2016</a>; <a href="#ref-yin2015" class="cite-link">Yin and Sch&uuml;tze, 2015</a>; <a href="#ref-wang2016" class="cite-link">Wang et al., 2016)</a> or recurrent neural networks <a href="#ref-miao2015" class="cite-link">(Miao et al., 2015)</a>—both usually with attention mechanisms inspired by <a href="#ref-bahdanau2014" class="cite-link">Bahdanau et al. (2014)</a>. In this work, we introduce <strong>KV-MemNNs</strong>, a Memory Network model that operates a symbolic memory structured as $(key, value)$ pairs. Such structured memory is not employed in any existing attention-based neural network architecture for QA. As we will show, it gives the model greater flexibility for encoding knowledge sources and helps shrink the gap between directly reading documents and answering from a KB.</p>
+            </div>
+        </section>
+
+        <!-- 3. 键值记忆网络 -->
+        <section id="sec-3">
+            <h2>3. 键值记忆网络 / Key-Value Memory Networks</h2>
+
+            <div class="para-block">
+                <p class="p-zh">键值记忆网络模型基于记忆网络（MemNN）模型 <a href="#ref-weston2014" class="cite-link">(Weston et al., 2015</a>; <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al., 2015)</a>，后者已被证明在多种文档阅读与问答任务中行之有效：包括阅读童书并回答相关问题 <a href="#ref-hill2015" class="cite-link">(Hill et al., 2016)</a>、在模拟故事上进行复杂推理 <a href="#ref-weston2015" class="cite-link">(Weston et al., 2016)</a>、利用KB回答问题 <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a>。</p>
+                <p class="p-en">The Key-Value Memory Network model is based on the Memory Network (MemNNs) model <a href="#ref-weston2014" class="cite-link">(Weston et al., 2015</a>; <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al., 2015)</a> which has proven useful for a variety of document reading and question answering tasks: for reading children's books and answering questions about them <a href="#ref-hill2015" class="cite-link">(Hill et al., 2016)</a>, for complex reasoning over simulated stories <a href="#ref-weston2015" class="cite-link">(Weston et al., 2016)</a> and for utilizing KBs to answer questions <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a>.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">键值对记忆是对上下文（例如知识库或待阅读文档）在记忆中存储方式的一种拓展。寻址（查找）阶段基于键记忆，读取阶段（返回检索结果）则使用值记忆。这带来了两大优势：(i) 赋予研究者在针对特定任务编码先验知识时更大的灵活性；(ii) 借助键与值之间可能复杂的变换，赋予模型更强的表达能力。键在设计上应具备有助于与问题匹配的特征，值在设计上则应具备有助于与回答（答案）匹配的特征。该模型的一个重要特性在于：在引入键值变换的同时，整个模型仍可通过随机梯度下降和标准反向传播进行训练。</p>
+                <p class="p-en">Key-value paired memories are a generalization of the way context (e.g. knowledge bases or documents to be read) are stored in memory. The lookup (addressing) stage is based on the key memory while the reading stage (giving the returned result) uses the value memory. This gives both (i) greater flexibility for the practitioner to encode prior knowledge about their task; and (ii) more effective power in the model via nontrivial transforms between key and value. The key should be designed with features to help match it to the question, while the value should be designed with features to help match it to the response (answer). An important property of the model is that the entire model can be trained with key-value transforms while still using standard backpropagation via stochastic gradient descent.</p>
+            </div>
+
+            <!-- 图 1 架构图 -->
+            <figure class="paper-figure">
+                <img src="KV-Memnn_diagramV2.png" alt="用于问答任务的键值记忆网络模型架构图">
+                <figcaption>
+                    <div class="caption-zh"><strong>图 1：</strong> 用于问答任务的键值记忆网络（KV-MemNN）模型架构。详见第 3 节。</div>
+                    <div class="caption-en"><strong>Figure 1:</strong> The Key-Value Memory Network model for question answering. See Section 3 for details.</div>
+                </figcaption>
+            </figure>
+
+            <!-- 3.1 模型描述 -->
+            <section id="sec-3-1">
+                <h3>3.1 模型描述 / Model Description</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">我们的模型基于 <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al. (2015)</a> 的端到端记忆网络架构。两类模型的高层概览如下：首先定义一个由记忆槽组成的阵列（其容量可能非常庞大），能够同时编码长期与短期上下文。在测试阶段，系统接收一个查询（例如QA任务中的输入问题），并通过迭代寻址与读取记忆（这些迭代也被称为“多跳”，hops）来寻找回答问题所需的相关信息。在每一步中，从记忆中收集到的信息都会累加到原始查询中，以此为下一轮迭代构建上下文。在最后一次迭代中，最终检索到的上下文与最新的查询被组合为特征，从而在候选列表中预测出最终回答。</p>
+                    <p class="p-en">Our model is based on the end-to-end Memory Network architecture of <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al. (2015)</a>. A high-level view of both models is as follows: one defines a memory, which is a possibly very large array of slots which can encode both long-term and short-term context. At test time one is given a query (e.g. the question in QA tasks), which is used to iteratively address and read from the memory (these iterations are also referred to as "hops") looking for relevant information to answer the question. At each step, the collected information from the memory is cumulatively added to the original query to build context for the next round. At the last iteration, the final retrieved context and the most recent query are combined as features to predict a response from a list of candidates.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">在 KV-MemNN 中，我们将记忆槽定义为向量对 $(k_1, v_1), \dots, (k_M, v_M)$，并将输入问题记为 $x$。对记忆的寻址与读取包含以下三个步骤：</p>
+                    <p class="p-en">In KV-MemNNs we define the memory slots as pairs of vectors $(k_1, v_1)\dots, (k_M, v_M)$ and denote the question $x$. The addressing and reading of the memory involves three steps:</p>
+                </div>
+
+                <ul class="step-list">
+                    <li>
+                        <div class="para-block">
+                            <p class="p-zh"><strong>键哈希（Key Hashing）：</strong> 可根据输入问题预先从庞大的记忆数组中筛选出一个较小的子集。借鉴 <a href="#ref-dodge2015" class="cite-link">Dodge et al. (2015)</a> 的做法，该步骤利用倒排索引筛选出一个大小为 $N$ 的记忆子集 $(k_{h_1}, v_{h_1}), \dots, (k_{h_N}, v_{h_N})$，要求子集中每个记忆的键至少与问题共享一个词频 $&lt; F=1000$ 的词（以过滤停用词）。此处也可以采用更复杂的检索机制，参见 <a href="#ref-manning2008" class="cite-link">Manning et al. (2008)</a>。</p>
+                            <p class="p-en"><strong>Key Hashing:</strong> the question can be used to pre-select a small subset of the possibly large array. This is done using an inverted index that finds a subset $(k_{h_1},v_{h_1}), \dots, (k_{h_N},v_{h_N})$ of memories of size $N$ where the key shares at least one word with the question with frequency &lt; $F=1000$ (to ignore stop words), following <a href="#ref-dodge2015" class="cite-link">Dodge et al. (2015)</a>. More sophisticated retrieval schemes could be used here, see e.g. <a href="#ref-manning2008" class="cite-link">Manning et al. (2008)</a>.</p>
+                        </div>
+                    </li>
+                    <li>
+                        <div class="para-block">
+                            <p class="p-zh"><strong>键寻址（Key Addressing）：</strong> 在寻址阶段，通过将问题与每一个候选键进行比对，为每个候选记忆赋予一个相关度概率：
+                            $$p_{h_i} = \text{Softmax}(A\Phi_X(x) \cdot A\Phi_K(k_{h_i}))$$
+                            其中 $\Phi_{\cdot}$ 为 $D$ 维特征映射，矩阵 $A$ 的维度为 $d \times D$，且 $\text{Softmax}(z_i) = e^{z_i} / \sum_j e^{z_j}$。我们将在第 3.2 节讨论特征映射的选择。</p>
+                            <p class="p-en"><strong>Key Addressing:</strong> during addressing, each candidate memory is assigned a relevance probability by comparing the question to each key:
+                            $$p_{h_i} = \text{Softmax}(A\Phi_X(x) \cdot A\Phi_K(k_{h_i}))$$
+                            where $\Phi_{\cdot}$ are feature maps of dimension $D$, $A$ is a $d \times D$ matrix and $\text{Softmax}(z_i) = e^{z_i} / \sum_j e^{z_j}$. We discuss choices of feature map in Sec. 3.2.</p>
+                        </div>
+                    </li>
+                    <li>
+                        <div class="para-block">
+                            <p class="p-zh"><strong>值读取（Value Reading）：</strong> 在最后的读取步骤中，依据寻址概率对记忆的值进行加权求和，返回输出向量 $o$：
+                            $$o = \sum_i p_{h_i} A\Phi_V(v_{h_i})$$</p>
+                            <p class="p-en"><strong>Value Reading:</strong> in the final reading step, the values of the memories are read by taking their weighted sum using the addressing probabilities, and the vector $o$ is returned:
+                            $$o = \sum_i p_{h_i} A\Phi_V(v_{h_i})$$</p>
+                        </div>
+                    </li>
+                </ul>
+
+                <div class="para-block">
+                    <p class="p-zh">记忆访问过程由一个“控制器”（controller）神经网络主导，它以 $q = A \Phi_X(x)$ 作为初始查询。在接收到读取结果 $o$ 后，通过 $q_2 = R_1(q + o)$ 对查询进行更新，其中 $R$ 是一个 $d \times d$ 维矩阵。随后重复记忆访问过程（具体而言，仅重复寻址和读取步骤，不重复哈希步骤），在每一跳 $j$ 上使用不同的转移矩阵 $R_j$。键寻址公式也相应调整为使用更新后的查询：
+                    $$p_{h_i} = \text{Softmax}(q_{j+1}^\top A\Phi_K(k_{h_i}))$$
+                    这样设计的动机在于：新检索到的证据能够融入查询中，从而在后续的记忆访问中聚焦并检索出更相关的信息。最终，在完成固定的 $H$ 跳之后，控制器的最终状态被用于在所有候选输出上计算最终预测：
+                    $$\hat{a} = \mathop{\text{argmax}}_{i=1,\dots,C} \text{Softmax}(q_{H+1}^\top B \Phi_Y(y_i))$$
+                    其中 $y_i$ 为候选输出项，例如KB中的所有实体，或者在类似 WikiQA 这类数据集中代表所有候选答案句（参见第 5 节 WikiQA 实验）。$d \times D$ 维矩阵 $B$ 也可以被约束为与矩阵 $A$ 相同。整个网络以端到端方式训练，模型通过最小化预测 $\hat{a}$ 与真实答案 $a$ 之间的标准交叉熵损失，学会通过迭代访问输出目标答案 $a$。反向传播与随机梯度下降便可用于学习矩阵 $A, B$ 以及 $R_1, \dots, R_H$。</p>
+                    <p class="p-en">The memory access process is conducted by the "controller" neural network using $q = A \Phi_X(x)$ as the query. After receiving the result $o$, the query is updated with $q_2 = R_1(q + o)$ where $R$ is a $d \times d$ matrix. The memory access is then repeated (specifically, only the addressing and reading steps, but not the hashing), using a different matrix $R_{j}$ on each hop, $j$. The key addressing equation is transformed accordingly to use the updated query:
+                    $$p_{h_i} = \text{Softmax}(q_{j+1}^\top A\Phi_K(k_{h_i}))$$
+                    The motivation for this is that new evidence can be combined into the query to focus on and retrieve more pertinent information in subsequent accesses. Finally, after a fixed number $H$ hops, the resulting state of the controller is used to compute a final prediction over the possible outputs:
+                    $$\hat{a} = \mathop{\text{argmax}}_{i=1,\dots,C} \text{Softmax}(q_{H+1}^\top B \Phi_Y(y_i))$$
+                    where $y_i$ are the possible candidate outputs, e.g. all the entities in the KB, or all possible candidate answer sentences in the case of a dataset like <strong>WikiQA</strong> (see Sec. 3.2). The $d \times D$ matrix $B$ can also be constrained to be identical to $A$. The whole network is trained end-to-end, and the model learns to perform the iterative accesses to output the desired target $a$ by minimizing a standard cross-entropy loss between $\hat{a}$ and the correct answer $a$. Backpropagation and stochastic gradient descent are thus used to learn the matrices $A, B$ and $R_1, \dots, R_H$.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">若令所有记忆的键与值完全相同，即可退化得到 <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al. (2015)</a> 提出的标准端到端记忆网络（End-To-End Memory Network）。该论文当时未使用哈希机制，但正如 <a href="#ref-dodge2015" class="cite-link">Dodge et al. (2015)</a> 所指出的，当记忆容量庞大时，哈希对于保证计算效率至关重要。接下来，我们将介绍键值记忆在阅读KB或文档任务中的具体应用方式。</p>
+                    <p class="p-en">To obtain the standard End-To-End Memory Network of <a href="#ref-sukhbaatar2015" class="cite-link">Sukhbaatar et al. (2015)</a> one can simply set the key and value to be the same for all memories. Hashing was not used in that paper, but is important for computational efficiency for large memory sizes, as already shown in <a href="#ref-dodge2015" class="cite-link">Dodge et al. (2015)</a>. We will now go on to describe specific applications of key-value memories for the task of reading KBs or documents.</p>
+                </div>
+            </section>
+
+            <!-- 3.2 键值记忆表示形式 -->
+            <section id="sec-3-2">
+                <h3>3.2 键值记忆表示形式 / Key-Value Memories</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">构建键值记忆有多种不同方式，这会对模型的整体性能产生重要影响。以这种方式编码先验知识的能力是 KV-MemNN 的核心组成部分，我们可以自由地为查询、答案、键和值分别定义特征映射 $\Phi_X, \Phi_Y, \Phi_K$ 与 $\Phi_V$。为了简便，我们在实验中将 $\Phi_X$ 与 $\Phi_Y$ 固定为词袋（bag-of-words）表示，下面介绍我们在实验中探索的几种 $\Phi_K$ 与 $\Phi_V$ 的变体。</p>
+                    <p class="p-en">There are a variety of ways to employ key-value memories that can have important effects on overall performance. The ability to encode prior knowledge in this way is an important component of KV-MemNNs, and we are free to define $\Phi_X, \Phi_Y, \Phi_K$ and $\Phi_V$ for the query, answer, keys and values respectively. We now describe several possible variants of $\Phi_K$ and $\Phi_V$ that we tried in our experiments, for simplicity we kept $\Phi_X$ and $\Phi_Y$ fixed as bag-of-words representations.</p>
+                </div>
+
+                <!-- KB Triple -->
+                <div class="subheading-title">知识库三元组 / KB Triple</div>
+                <div class="para-block">
+                    <p class="p-zh">知识库条目具有“主语 <em>关系</em> 宾语”（subject <em>relation</em> object）的三元组结构（参见表 1 示例）。我们考虑的表示方式十分简明：键由左侧实体（主语）与关系构成，值则为右侧实体（宾语）。我们将KB扩充一倍，同时纳入反向关系（例如，现在包含“Blade Runner <em>directed_by</em> Ridley Scott”与“Ridley Scott <em>!directed_by</em> Blade Runner”两个三元组，其中 <em>!directed_by</em> 在词表中是与 <em>directed_by</em> 不同的独立条目）。双向保留条目对于回答不同类型的问题至关重要（例如“谁导演了《银翼杀手》？”与“雷德利·斯科特导演了什么？”）。对于不具备键值对结构的传统 MemNN 而言，整个三元组必须被编码进同一个记忆槽中。</p>
+                    <p class="p-en">Knowledge base entries have a structure of triple "subject <em>relation</em> object" (see Table 1 for examples). The representation we consider is simple: the key is composed of the left-hand side entity (subject) and the relation, and the value is the right-hand side entity (object). We double the KB and consider the reversed relation as well (e.g. we now have two triples "Blade Runner <em>directed_by</em> Ridley Scott" and "Ridley Scott <em>!directed_by</em> Blade Runner" where <em>!directed_by</em> is a different entry in the dictionary than <em>directed_by</em>). Having the entry both ways round is important for answering different kinds of questions ("Who directed Blade Runner?" vs. "What did Ridley Scott direct?"). For a standard MemNN that does not have key-value pairs the whole triple has to be encoded into the same memory slot.</p>
+                </div>
+
+                <!-- Sentence Level -->
+                <div class="subheading-title">句子级 / Sentence Level</div>
+                <div class="para-block">
+                    <p class="p-zh">在表示文档时，可将其切分为若干句子，每个记忆槽编码一个句子。键与值均将整个句子编码为词袋。由于在此情况下键与值完全相同，它等价于标准的 MemNN，该方法已被多篇论文所采用 <a href="#ref-weston2015" class="cite-link">(Weston et al., 2016</a>; <a href="#ref-dodge2015" class="cite-link">Dodge et al., 2015)</a>。</p>
+                    <p class="p-en">For representing a document, one can split it up into sentences, with each memory slot encoding one sentence. Both the key and the value encode the entire sentence as a bag-of-words. As the key and value are the same in this case, this is identical to a standard MemNN and this approach has been used in several papers <a href="#ref-weston2015" class="cite-link">(Weston et al., 2016</a>; <a href="#ref-dodge2015" class="cite-link">Dodge et al., 2015)</a>.</p>
+                </div>
+
+                <!-- Window Level -->
+                <div class="subheading-title">窗口级 / Window Level</div>
+                <div class="para-block">
+                    <p class="p-zh">将文档切分为包含 $W$ 个单词的滑动窗口；在我们的任务中，仅保留中心词为实体的窗口。窗口采用词袋表示。先前研究表明，窗口表示在 MemNN 中效果良好 <a href="#ref-hill2015" class="cite-link">(Hill et al., 2016)</a>。然而，在键值记忆网络中，我们将键编码为整个窗口，而将值仅编码为中心词，这在传统 MemNN 架构中是无法实现的。这种设计的合理性在于：整个窗口更适合与问题进行相关性匹配（作为键），而处于中心的实体则更适合与答案进行匹配（作为值）。我们将在实验中对这些方法进行对比。</p>
+                    <p class="p-en">Documents are split up into windows of $W$ words; in our tasks we only include windows where the center word is an entity. Windows are represented using bag-of-words. Window representations for MemNNs have been shown to work well previously <a href="#ref-hill2015" class="cite-link">(Hill et al., 2016)</a>. However, in Key-Value MemNNs we encode the key as the entire window, and the value as only the center word, which is not possible in the MemNN architecture. This makes sense because the entire window is more likely to be pertinent as a match for the question (as the key), whereas the entity at the center is more pertinent as a match for the answer (as the value). We will compare these approaches in our experiments.</p>
+                </div>
+
+                <!-- Window + Center Encoding -->
+                <div class="subheading-title">窗口 + 中心词编码 / Window + Center Encoding</div>
+                <div class="para-block">
+                    <p class="p-zh">除了将窗口表示为纯粹的词袋（从而将窗口中心词与窗口其余部分混为一谈）之外，我们还可以使用不同的特征对它们分别编码。具体而言，我们将词表大小 $D$ 扩充一倍，使用第二套词表来编码窗口中心词以及值。这有助于模型区分窗口中心词（与答案更相关）和中心词两侧词汇（与问题更相关）各自的相关性。</p>
+                    <p class="p-en">Instead of representing the window as a pure bag-of-words, thus mixing the window center with the rest of the window, we can also encode them with different features. Here, we double the size, $D$, of the dictionary and encode the center of the window and the value using the second dictionary. This should help the model pick out the relevance of the window center (more related to the answer) as compared to the words either side of it (more related to the question).</p>
+                </div>
+
+                <!-- Window + Title -->
+                <div class="subheading-title">窗口 + 标题 / Window + Title</div>
+                <div class="para-block">
+                    <p class="p-zh">文档标题往往是与其所含文本相关问题的答案。例如，问题“哈里森·福特出演了什么？”可以通过标题为《银翼杀手》的维基百科文档得到（部分）回答。出于这一考虑，我们还设计了一种表示方式：键与先前一样为词窗口，但值设为文档标题。与此同时，我们保留窗口级表示中的所有标准（窗口，中心词）键值对，因此记忆槽的数量相比之前翻了一倍。为了区分指向不同值的两个键，我们根据值的类型在键中添加一个额外特征“<code>_window_</code>”或“<code>_title_</code>”。带有“<code>_title_</code>”的版本还会在键中包含电影的实际标题。该表示方式亦可与中心词编码相结合。需要指出的是，这种表示方式天然适用于每个文档都具有明确且有意义标题的数据集。</p>
+                    <p class="p-en">The title of a document is commonly the answer to a question that relates to the text it contains. For example "What did Harrison Ford star in?" can be (partially) answered by the Wikipedia document with the title "Blade Runner". For this reason, we also consider a representation where the key is the word window as before, but the value is the document title. We also keep all the standard (window, center) key-value pairs from the window-level representation as well, thus doubling the number of memory slots in comparison. To differentiate the two keys with different values we add an extra feature "<code>_window_</code>" or "<code>_title_</code>" to the key, depending on the value. The "<code>_title_</code>" version also includes the actual movie title in the key. This representation can be combined with center encoding. Note that this representation is inherently specific to datasets in which there is an apparent or meaningful title for each document.</p>
+                </div>
+            </section>
+        </section>
+
+        <!-- 4. WikiMovies 基准 -->
+        <section id="sec-4">
+            <h2>4. WikiMovies 基准测试 / The WikiMovies Benchmark</h2>
+
+            <div class="para-block">
+                <p class="p-zh">WikiMovies 基准测试由电影领域的问答对组成。其构建旨在实现以下目标：(i) 为机器学习技术提供充足的训练样本以供学习；以及 (ii) 便于分析不同知识表示形式的性能，并按问题类型对结果进行细分。该数据集可从 <a href="http://fb.ai/babi" target="_blank" rel="noopener">http://fb.ai/babi</a> 下载。</p>
+                <p class="p-en">The WikiMovies benchmark consists of question-answer pairs in the domain of movies. It was built with the following goals in mind: (i) machine learning techniques should have ample training examples for learning; and (ii) one can analyze easily the performance of different representations of knowledge and break down the results by question type. The dataset can be downloaded from <a href="http://fb.ai/babi" target="_blank" rel="noopener">http://fb.ai/babi</a>.</p>
+            </div>
+
+            <section id="sec-4-1">
+                <h3>4.1 知识表示 / Knowledge Representations</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">我们构建了三种形式的知识表示：(i) <strong>Doc</strong>：原始维基百科文档，由所涉及电影的维基百科页面组成；(ii) <strong>KB</strong>：一种经典的图结构KB，由来自开放电影数据库（Open Movie Database, OMDb）和 MovieLens 的实体与关系构建而成；以及 (iii) <strong>IE</strong>：对维基百科页面执行信息抽取（IE），构建出与 (ii) 形式相似的KB。我们精心构建问答（QA）对，使其都有可能由 (ii) 中的KB或 (i) 中的原始维基百科文档来回答，以消除数据稀疏性问题。然而应当指出，在实际应用中直接基于原始文档回答的优势在于：与KB相比，数据稀疏性问题不那么突出；但另一方面，KB中的信息已被预先解析为便于机器处理的形式。该数据集有助于分析我们需要哪些方法来缩小这三种设置之间的性能差距，特别是当KB不可用时，直接阅读文档的最佳方法是什么。数据集样本如表 1 所示。</p>
+                    <p class="p-en">We construct three forms of knowledge representation: (i) Doc: raw Wikipedia documents consisting of the pages of the movies mentioned; (ii) KB: a classical graph-based KB consisting of entities and relations created from the Open Movie Database (OMDb) and MovieLens; and (iii) IE: information extraction performed on the Wikipedia pages to build a KB in a similar form as (ii). We take care to construct QA pairs such that they are all potentially answerable from either the KB from (ii) or the original Wikipedia documents from (i) to eliminate data sparsity issues. However, it should be noted that the advantage of working from raw documents in real applications is that data sparsity is less of a concern than for a KB, while on the other hand the KB has the information already parsed in a form amenable to manipulation by machines. This dataset can help analyze what methods we need to close the gap between all three settings, and in particular what are the best methods for reading documents when a KB is not available. A sample of the dataset is shown in <a href="#table-1" class="cite-link">Table 1</a>.</p>
+                </div>
+
+                <!-- 表 1 -->
+                <div class="paper-table" id="table-1">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 1：WikiMovies 数据集样本：</strong>展示了《银翼杀手》（Blade Runner）对应的问题集、原始文档（Doc）、知识库（KB）与信息抽取（IE）来源样本。</span>
+                        <span class="caption-en"><strong>Table 1:</strong> WikiMovies: Questions, Doc, KB and IE sources.</span>
+                    </div>
+                    <div class="table-card-grid">
+                        <!-- 1. Doc -->
+                        <div class="table-section-box doc-box">
+                            <div class="table-section-header">
+                                <span class="section-badge doc-badge">Doc</span>
+                                <span class="section-title-zh">原始维基百科文章（节选）</span>
+                                <span class="section-title-en">Wikipedia Article for Blade Runner (partially shown)</span>
+                            </div>
+                            <div class="table-section-body">
+                                <p class="p-zh text-doc">《银翼杀手》（Blade Runner）是一部 1982 年上映的美国新黑色反乌托邦科幻电影，由雷德利·斯科特（Ridley Scott）执导，哈里森·福特（Harrison Ford）、鲁特格尔·哈尔（Rutger Hauer）、肖恩·杨（Sean Young）和爱德华·詹姆斯·奥莫斯（Edward James Olmos）主演。影片剧本由汉普顿·芬奇（Hampton Fancher）和大卫·皮普尔斯（David Peoples）共同撰写，改编自菲利普·K·迪克（Philip K. Dick）1968 年的小说《仿生人会梦见电子羊吗？》（<em>Do Androids Dream of Electric Sheep?</em>）。该片描绘了 2019 年 11 月反乌托邦式的洛杉矶：强大的泰瑞尔公司（Tyrell Corporation）以及全球其他“巨型跨国企业”制造了在外观上与成年人类毫无二致的基因工程复制人。地球上禁止使用复制人，他们被专门用于地外殖民地的危险、粗重或娱乐性劳务。违反禁令潜回地球的复制人，将由被称为“银翼杀手”（Blade Runners）的特别警察特工追捕并予以“退役”……</p>
+                                <p class="p-en text-doc">Blade Runner is a 1982 American neo-noir dystopian science fiction film directed by Ridley Scott and starring Harrison Ford, Rutger Hauer, Sean Young, and Edward James Olmos. The screenplay, written by Hampton Fancher and David Peoples, is a modified film adaptation of the 1968 novel "Do Androids Dream of Electric Sheep?" by Philip K. Dick. The film depicts a dystopian Los Angeles in November 2019 in which genetically engineered replicants, which are visually indistinguishable from adult humans, are manufactured by the powerful Tyrell Corporation as well as by other "mega-corporations" around the world. Their use on Earth is banned and replicants are exclusively used for dangerous, menial, or leisure work on off-world colonies. Replicants who defy the ban and return to Earth are hunted down and "retired" by special police operatives known as "Blade Runners". ...</p>
+                            </div>
+                        </div>
+
+                        <!-- 2. KB entries -->
+                        <div class="table-section-box kb-box">
+                            <div class="table-section-header">
+                                <span class="section-badge kb-badge">KB</span>
+                                <span class="section-title-zh">KB 条目（子集）</span>
+                                <span class="section-title-en">KB entries for Blade Runner (subset)</span>
+                            </div>
+                            <div class="table-section-body mono-list">
+                                <div class="entry-row">
+                                    <div class="p-zh text-kb"><code>Blade Runner <em>directed_by</em> Ridley Scott</code> <span class="entry-note">（导演：雷德利·斯科特）</span></div>
+                                    <div class="p-en text-kb"><code>Blade Runner <em>directed_by</em> Ridley Scott</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-kb"><code>Blade Runner <em>written_by</em> Philip K. Dick, Hampton Fancher</code> <span class="entry-note">（编剧：菲利普·K·迪克、汉普顿·芬奇）</span></div>
+                                    <div class="p-en text-kb"><code>Blade Runner <em>written_by</em> Philip K. Dick, Hampton Fancher</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-kb"><code>Blade Runner <em>starred_actors</em> Harrison Ford, Sean Young, ...</code> <span class="entry-note">（主演：哈里森·福特、肖恩·杨等）</span></div>
+                                    <div class="p-en text-kb"><code>Blade Runner <em>starred_actors</em> Harrison Ford, Sean Young, ...</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-kb"><code>Blade Runner <em>release_year</em> 1982</code> <span class="entry-note">（上映年份：1982）</span></div>
+                                    <div class="p-en text-kb"><code>Blade Runner <em>release_year</em> 1982</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-kb"><code>Blade Runner <em>has_tags</em> dystopian, noir, police, androids, ...</code> <span class="entry-note">（包含标签：反乌托邦、黑色电影、警察、仿生人等）</span></div>
+                                    <div class="p-en text-kb"><code>Blade Runner <em>has_tags</em> dystopian, noir, police, androids, ...</code></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3. IE entries -->
+                        <div class="table-section-box ie-box">
+                            <div class="table-section-header">
+                                <span class="section-badge ie-badge">IE</span>
+                                <span class="section-title-zh">信息抽取 IE 条目（子集）</span>
+                                <span class="section-title-en">IE entries for Blade Runner (subset)</span>
+                            </div>
+                            <div class="table-section-body mono-list">
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>Blade Runner, Ridley Scott <em>directed</em> dystopian, science fiction, film</code> <span class="entry-note">（主语: 银翼杀手, 雷德利·斯科特; 谓语: directed; 宾语: 反乌托邦, 科幻, 电影）</span></div>
+                                    <div class="p-en text-ie"><code>Blade Runner, Ridley Scott <em>directed</em> dystopian, science fiction, film</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>Hampton Fancher <em>written</em> Blade Runner</code> <span class="entry-note">（汉普顿·芬奇 编剧 《银翼杀手》）</span></div>
+                                    <div class="p-en text-ie"><code>Hampton Fancher <em>written</em> Blade Runner</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>Blade Runner <em>starred</em> Harrison Ford, Rutger Hauer, Sean Young...</code> <span class="entry-note">（《银翼杀手》 主演 哈里森·福特, 鲁特格尔·哈尔, 肖恩·杨...）</span></div>
+                                    <div class="p-en text-ie"><code>Blade Runner <em>starred</em> Harrison Ford, Rutger Hauer, Sean Young...</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>Blade Runner <em>labelled</em> 1982 neo noir</code> <span class="entry-note">（《银翼杀手》 标记为 1982 新黑色）</span></div>
+                                    <div class="p-en text-ie"><code>Blade Runner <em>labelled</em> 1982 neo noir</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>special police, Blade <em>retired</em> Blade Runner</code> <span class="entry-note">（特别警察, 银翼 消除/退役 《银翼杀手》）</span></div>
+                                    <div class="p-en text-ie"><code>special police, Blade <em>retired</em> Blade Runner</code></div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-ie"><code>Blade Runner, special police <em>known</em> Blade</code> <span class="entry-note">（《银翼杀手》, 特别警察 被称为 银翼）</span></div>
+                                    <div class="p-en text-ie"><code>Blade Runner, special police <em>known</em> Blade</code></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 4. Questions -->
+                        <div class="table-section-box qa-box">
+                            <div class="table-section-header">
+                                <span class="section-badge qa-badge">Questions</span>
+                                <span class="section-title-zh">生成的问题（子集）</span>
+                                <span class="section-title-en">Questions for Blade Runner (subset)</span>
+                            </div>
+                            <div class="table-section-body q-list">
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">雷德利·斯科特执导了哪些电影？ <span class="q-orig">(Ridley Scott directed which films?)</span></div>
+                                    <div class="p-en text-qa">Ridley Scott directed which films?</div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">电影《银翼杀手》是哪一年上映的？ <span class="q-orig">(What year was the movie Blade Runner released?)</span></div>
+                                    <div class="p-en text-qa">What year was the movie Blade Runner released?</div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">电影《银翼杀手》的编剧是谁？ <span class="q-orig">(Who is the writer of the film Blade Runner?)</span></div>
+                                    <div class="p-en text-qa">Who is the writer of the film Blade Runner?</div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">哪些电影可以用“反乌托邦”来描述？ <span class="q-orig">(Which films can be described by dystopian?)</span></div>
+                                    <div class="p-en text-qa">Which films can be described by dystopian?</div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">菲利普·K·迪克是哪些电影的编剧？ <span class="q-orig">(Which movies was Philip K. Dick the writer of?)</span></div>
+                                    <div class="p-en text-qa">Which movies was Philip K. Dick the writer of?</div>
+                                </div>
+                                <div class="entry-row">
+                                    <div class="p-zh text-qa">你能用几个词描述电影《银翼杀手》吗？ <span class="q-orig">(Can you describe movie Blade Runner in a few words?)</span></div>
+                                    <div class="p-en text-qa">Can you describe movie Blade Runner in a few words?</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Doc -->
+                <div class="subheading-title">文档 / Doc</div>
+                <div class="para-block">
+                    <p class="p-zh">我们通过标题匹配，从 OMDb<a href="#fn-omdb" class="cite-link"><sup>1</sup></a> 中识别出一批有对应维基百科条目的电影，从而选取了一组关于电影的维基百科文章。我们保留其标题以及第一部分（目录框之前的内容）。由此得到约 1.7 万篇文档（电影），它们构成了我们的模型回答问题时将阅读的文档集合。</p>
+                    <p class="p-en">We selected a set of Wikipedia articles about movies by identifying a set of movies from OMDb<a href="#fn-omdb" class="cite-link"><sup>1</sup></a> that had an associated article by title match. We keep the title and the first section (before the contents box) for each article. This gives $\sim$17k documents (movies) which comprise the set of documents our models will read from in order to answer questions.</p>
+                </div>
+
+                <!-- KB -->
+                <div class="subheading-title">知识库 / KB</div>
+                <div class="para-block">
+                    <p class="p-zh">我们所选的电影集合同样与 MovieLens 数据集<a href="#fn-movielens" class="cite-link"><sup>2</sup></a>进行了匹配。我们利用 OMDb 与 MovieLens 的元数据构建了一个KB，它为每部电影建立条目，涵盖 9 种不同的关系类型：导演、编剧、演员、上映年份、语言、流派、标签、IMDb 评分和 IMDb 投票数；其中共有约 1 万名相关演员、约 6000 名导演，实体总数约 4.3 万。该KB以三元组形式存储；示例见<a href="#table-1" class="cite-link">表 1</a>。IMDb 评分与投票数原本为实数值，但被分箱（bin）并转换为了文本（“无人知晓”、“鲜为人知”、“知名”、“备受瞩目”、“著名”）。最后，我们仅保留其中实体同样出现在维基百科文章中的KB三元组<a href="#fn-kbfilter" class="cite-link"><sup>3</sup></a>，以尽量确保所有QA问答对均可同等地由KB或维基百科文档源回答。</p>
+                    <p class="p-en">Our set of movies were also matched to the MovieLens dataset<a href="#fn-movielens" class="cite-link"><sup>2</sup></a>. We built a KB using OMDb and MovieLens metadata with entries for each movie and nine different relation types: director, writer, actor, release year, language, genre, tags, IMDb rating and IMDb votes, with $\sim$10k related actors, $\sim$6k directors and $\sim$43k entities in total. The KB is stored as triples; see <a href="#table-1" class="cite-link">Table 1</a> for examples. IMDb ratings and votes are originally real-valued but are binned and converted to text ("unheard of", "unknown", "well known", "highly watched", "famous"). We finally only retain KB triples where the entities also appear in the Wikipedia articles<a href="#fn-kbfilter" class="cite-link"><sup>3</sup></a> to try to guarantee that all QA pairs will be equally answerable by either the KB or Wikipedia document sources.</p>
+                </div>
+
+                <!-- IE -->
+                <div class="subheading-title">信息抽取 / IE</div>
+                <div class="para-block">
+                    <p class="p-zh">作为直接阅读文档的一种替代方案，我们探索利用信息抽取（IE）技术将文档转化为KB格式。基于IE的KB表示具有诸多优良特性，例如更精确紧凑的事实表达，以及基于“主-谓-宾”分组构建的合乎逻辑的键值配对。但这可能以召回率的下降为代价，因为抽取出的三元组可能格式畸变或完全缺失。对于IE，我们使用标准开源软件，随后进行了一些针对具体任务的工程处理以改善效果。我们首先利用斯坦福 NLP 工具包（Stanford NLP Toolkit）<a href="#ref-manning2014" class="cite-link">(Manning et al., 2014)</a> 进行共指消解，通过将代词指代（“he”、“it”）与名词性指代（“the film”）替换为其实际代表的实体，以减少歧义。接着，我们使用 SENNA 语义角色标注工具 <a href="#ref-collobert2011" class="cite-link">(Collobert et al., 2011)</a> 揭示每个句子的语法结构，并将动词与其论元进行配对。每个三元组中未被识别为实体的词均被清除，并通过词形还原（lemmatization）将任务相关重要动词的不同屈折形态归并为单一形式（例如 stars、starring、star $\rightarrow$ starred）。最后，类似于第 3.2 节中的“窗口 + 标题”表示，我们将电影标题追加至每个三元组中，这进一步提升了模型效果。</p>
+                    <p class="p-en">As an alternative to directly reading documents, we explore leveraging information extraction techniques to transform documents into a KB format. An IE-KB representation has attractive properties such as more precise and compact expressions of facts and logical key-value pairings based on subject-verb-object groupings. This can come at the cost of lower recall due to malformed or completely missing triplets. For IE we use standard open-source software followed by some task-specific engineering to improve the results. We first employ coreference resolution via the Stanford NLP Toolkit <a href="#ref-manning2014" class="cite-link">(Manning et al., 2014)</a> to reduce ambiguity by replacing pronominal ("he", "it") and nominal ("the film") references with their representative entities. Next we use the SENNA semantic role labeling tool <a href="#ref-collobert2011" class="cite-link">(Collobert et al., 2011)</a> to uncover the grammatical structure of each sentence and pair verbs with their arguments. Each triplet is cleaned of words that are not recognized entities, and lemmatization is done to collapse different inflections of important task-specific verbs to one form (e.g. stars, starring, star $\rightarrow$ starred). Finally, we append the movie title to each triple similar to the "Window + Title" representation of Sec. 3.2, which improved results.</p>
+                </div>
+
+                <!-- 脚注说明 -->
+                <div class="footnote-block">
+                    <div id="fn-omdb" class="footnote-item"><sup>1</sup> OMDb 数据集下载自：<a href="http://beforethecode.com/projects/omdb/download.aspx" target="_blank" rel="noopener">http://beforethecode.com/projects/omdb/download.aspx</a></div>
+                    <div id="fn-movielens" class="footnote-item"><sup>2</sup> MovieLens 数据集：<a href="http://grouplens.org/datasets/movielens/" target="_blank" rel="noopener">http://grouplens.org/datasets/movielens/</a></div>
+                    <div id="fn-kbfilter" class="footnote-item"><sup>3</sup> 数据集亦包含未经“实体必须在维基百科中出现”过滤的略大版本。</div>
+                </div>
+            </section>
+
+            <section id="sec-4-2">
+                <h3>4.2 问答对 / Question-Answer Pairs</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">在数据集所包含的 10 万多个问答对中，我们区分了 13 类问题，分别对应KB中的不同边类型。它们在范围上涵盖从具体问题——例如“演员到电影”（<em>actor to movie</em>）：“哈里森·福特出演了哪些电影？”以及“电影到演员”（<em>movie to actors</em>）：“谁主演了《银翼杀手》？”——到更宽泛的问题，例如“标签到电影”（<em>tag to movie</em>）：“哪些电影可以用反乌托邦（<em>dystopian</em>）来描述？”；完整列表参见第 5 节中的<a href="#table-4" class="cite-link">表 4</a>。对于某些问题，可能存在多个正确答案。</p>
+                    <p class="p-en">Within the dataset's more than 100,000 question-answer pairs, we distinguish 13 classes of question corresponding to different kinds of edges in our KB. They range in scope from specific---such as <em>actor to movie</em>: "What movies did Harrison Ford star in?" and <em>movie to actors</em>: "Who starred in Blade Runner?"---to more general, such as <em>tag to movie</em>: "Which films can be described by <em>dystopian</em>?"; see <a href="#table-4" class="cite-link">Table 4</a> for the full list. For some question there can be multiple correct answers.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">利用基于 Freebase 的现有开放域问答数据集 SimpleQuestions <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a>，我们识别出由人工标注员提出的、覆盖我们问题类型的问答子集。我们通过将这些问题中的实体替换为我们KB三元组中的实体，从而构建出我们的问题集。例如，若标注员撰写的原始问题为“What movies did Harrison Ford star in?”（哈里森·福特出演了哪些电影？），我们便提取出模板“What movies did [@actor] star in?”，并将其中的实体槽位替换为我们集合中的任意其他演员，对所有标注重复此操作。我们将问答集划分为互不重叠的训练集、开发集和测试集，样本量分别约为 9.6 万、1 万和 1 万。同一个问题（即便措辞不同）不能同时出现在训练集与测试集中。需要指出的是，该规模远大于大多数现有数据集；例如我们在第 5 节中同样进行了实验的 WikiQA 数据集 <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a> 仅有约 1000 个训练对。</p>
+                    <p class="p-en">Using SimpleQuestions <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a>, an existing open-domain question answering dataset based on Freebase, we identified the subset of questions posed by human annotators that covered our question types. We created our question set by substituting the entities in those questions with entities from all of our KB triples. For example, if the original question written by an annotator was "What movies did Harrison Ford star in?", we created a pattern "What movies did [@actor] star in?", which we substitute for any other actors in our set, and repeat this for all annotations. We split the questions into disjoint training, development and test sets with $\sim$96k, 10k and 10k examples, respectively. The same question (even worded differently) cannot appear in both train and test sets. Note that this is much larger than most existing datasets; for example, the WikiQA dataset <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a> for which we also conduct experiments in Sec. 5 has only $\sim$1000 training pairs.</p>
+                </div>
+            </section>
+        </section>
+
+        <!-- 5. 实验分析 -->
+        <section id="sec-5">
+            <h2>5. 实验 / Experiments</h2>
+
+            <div class="para-block">
+                <p class="p-zh">本节介绍我们在 WikiMovies 与 WikiQA 数据集上开展的实验。</p>
+                <p class="p-en">This section describes our experiments on WikiMovies and WikiQA.</p>
+            </div>
+
+            <!-- 5.1 WikiMovies -->
+            <section id="sec-5-1">
+                <h3>5.1 WikiMovies / WikiMovies</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">我们在第 4 节介绍的 WikiMovies 数据集上开展了实验。我们的主要目标是在尝试不同学习方法时，对比基于KB、IE以及维基百科（Doc）数据源的性能表现。我们对比了四种方法：(i) <a href="#ref-bordes2014" class="cite-link">Bordes et al. (2014)</a> 的QA系统，该系统在仅使用KB的现有数据集 WebQuestions <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013)</a> 与 SimpleQuestions <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a> 上表现优异；(ii) 监督式嵌入（Supervised Embeddings），完全不使用KB，而是直接学习从问题到答案的嵌入映射，因而起到合理性检验（sanity check）的作用 <a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2016)</a>；(iii) 原始记忆网络（MemNN）；以及 (iv) 键值记忆网络（KV-MemNN）。实验性能通过所有候选答案（所有实体）中首位命中（单一答案）的准确率来衡量，即以百分比计量的 hits@1 指标。在所有实验中，超参数均在开发集上进行优化，包括第 3.2 节中针对 MemNN 与 KV-MemNN 所设计的记忆表示方式。由于 MemNN 不支持键值对结构，当键与值不同时，我们将键和值拼接在一起作为替代。</p>
+                    <p class="p-en">We conducted experiments on the WikiMovies dataset described in Sec. 4. Our main goal is to compare the performance of KB, IE and Wikipedia (Doc) sources when trying varying learning methods. We compare four approaches: (i) the QA system of <a href="#ref-bordes2014" class="cite-link">Bordes et al. (2014)</a> that performs well on existing datasets WebQuestions <a href="#ref-berant2013" class="cite-link">(Berant et al., 2013)</a> and SimpleQuestions <a href="#ref-bordes2015" class="cite-link">(Bordes et al., 2015)</a> that use KBs only; (ii) supervised embeddings that do not make use of a KB at all but learn question-to-answer embeddings directly and hence act as a sanity check <a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2016)</a>; (iii) Memory Networks; and (iv) Key-Value Memory Networks. Performance is reported using the accuracy of the top hit (single answer) over all possible answers (all entities), i.e. the hits@1 metric measured in percent. In all cases hyperparameters are optimized on the development set, including the memory representations of Sec. 3.2 for MemNNs and KV-MemNNs. As MemNNs do not support key-value pairs, we concatenate key and value together when they differ instead.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">主要结果见表 2。<a href="#ref-bordes2014" class="cite-link">Bordes et al. (2014)</a> 的QA系统在基于KB和基于IE的KB表示上优于监督式嵌入与 MemNN，但该系统专为KB设计，无法直接应用于文档（因此该列显示为 N/A）。然而，键值记忆网络（KV-MemNN）在所有三种数据源类型上均优于所有其他方法。直接阅读维基百科文档（Doc）的效果优于基于IE的KB（IE），这对于自动化机器阅读而言是一个鼓舞人心的结果，尽管与人工标注的KB之间仍存在差距（93.9% 对比 76.2%）。直接阅读文档的最佳记忆表示采用了“窗口级 + 中心词编码 + 标题”（$W=7$ 且 $H=2$）；不同表示类型的结果对比见表 3。中心词编码与标题特征均有助于提升窗口级表示的性能，而句子级表示的表现则明显较差。</p>
+                    <p class="p-en">The main results are given in <a href="#table-2" class="cite-link">Table 2</a>. The QA system of <a href="#ref-bordes2014" class="cite-link">Bordes et al. (2014)</a> outperforms Supervised Embeddings and Memory Networks for KB and IE-based KB representations, but is designed to work with a KB, not with documents (hence the N/A in that column). However, Key-Value Memory Networks outperform all other methods on all three data source types. Reading from Wikipedia documents directly (Doc) outperforms an IE-based KB (IE), which is an encouraging result towards automated machine reading though a gap to a human-annotated KB still remains (93.9 vs. 76.2). The best memory representation for directly reading documents uses "Window-level + Center Encoding + Title" ($W=7$ and $H=2$); see <a href="#table-3" class="cite-link">Table 3</a> for a comparison of results for different representation types. Both center encoding and title features help the window-level representation, while sentence-level is inferior.</p>
+                </div>
+
+                <!-- 表 2 -->
+                <div class="academic-table-wrap" id="table-2">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 2：WikiMovies 测试集评测结果（% hits@1）：</strong>对比人工标注KB（KB）、基于信息抽取的KB（IE）以及直接阅读维基百科文档（Doc）。</span>
+                        <span class="caption-en"><strong>Table 2:</strong> Test results (% hits@1) on WikiMovies, comparing human-annotated KB (KB), information extraction-based KB (IE), and directly reading Wikipedia documents (Doc).</span>
+                    </div>
+                    <table class="academic-table">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <span class="th-zh">方法</span>
+                                    <span class="th-en">Method</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">知识库 (KB)</span>
+                                    <span class="th-en">KB</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">信息抽取 (IE)</span>
+                                    <span class="th-en">IE</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">直接阅读文档 (Doc)</span>
+                                    <span class="th-en">Doc</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td><a href="#ref-bordes2014" class="cite-link">Bordes et al. (2014)</a> QA system</td>
+                                <td>93.5</td>
+                                <td>56.5</td>
+                                <td>N/A</td>
+                            </tr>
+                            <tr>
+                                <td>监督式嵌入 / Supervised Embeddings <a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2016)</a></td>
+                                <td>54.4</td>
+                                <td>54.4</td>
+                                <td>54.4</td>
+                            </tr>
+                            <tr>
+                                <td>记忆网络 / Memory Network</td>
+                                <td>78.5</td>
+                                <td>63.4</td>
+                                <td>69.9</td>
+                            </tr>
+                            <tr class="highlight-row">
+                                <td><strong>键值记忆网络 / Key-Value Memory Network</strong></td>
+                                <td><strong>93.9</strong></td>
+                                <td><strong>68.3</strong></td>
+                                <td><strong>76.2</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- 表 3 -->
+                <div class="academic-table-wrap" id="table-3">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 3：KV-MemNN 采用不同文档记忆表示在开发集上的性能（% hits@1）。</strong></span>
+                        <span class="caption-en"><strong>Table 3:</strong> Development set performance (% hits@1) with different document memory representations for KV-MemNNs.</span>
+                    </div>
+                    <table class="academic-table" style="max-width: 580px;">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <span class="th-zh">记忆表示方式</span>
+                                    <span class="th-en">Memory Representation</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">文档阅读准确率 (Doc)</span>
+                                    <span class="th-en">Doc</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>句子级 / Sentence-level</td>
+                                <td>52.4</td>
+                            </tr>
+                            <tr>
+                                <td>窗口级 / Window-level</td>
+                                <td>66.8</td>
+                            </tr>
+                            <tr>
+                                <td>窗口级 + 标题 / Window-level + Title</td>
+                                <td>74.1</td>
+                            </tr>
+                            <tr class="highlight-row">
+                                <td><strong>窗口级 + 中心词编码 + 标题 / Window-level + Center Encoding + Title</strong></td>
+                                <td><strong>76.9</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- 问答细分分析 -->
+                <div class="subheading-title">问答结果细分 / QA Breakdown</div>
+                <div class="para-block">
+                    <p class="p-zh">表 4 给出了 KV-MemNN 在不同数据源下按问题类型细分的对比结果。IE 在“编剧到电影”、“导演到电影”以及“演员到电影”三类问题上尤其落后于 Doc（以及 KB），这可能是由于在这些情况下共指消解较为困难——尽管它在其他问题上也存在性能损失。需要指出的是，IE 中仅有 56% 的主-宾对与原始KB中的三元组相匹配，因此性能损失在预料之中。Doc 相比 KB 的差距主要体现在“标签到电影”、“电影到标签”、“电影到编剧”以及“电影到演员”上。标签类问题难度较大，因为它们几乎可以指涉整篇维基百科文档中的任意词汇；参见表 1。而“电影到编剧/演员”之所以困难，是因为在所有文档中对答案的提及往往只有一次或寥寥数次；相比之下，“编剧/演员到电影”则有更多潜在的答案可供查找。</p>
+                    <p class="p-en">A breakdown by question type comparing the different data sources for KV-MemNNs is given in <a href="#table-4" class="cite-link">Table 4</a>. IE loses out especially to Doc (and KB) on Writer, Director and Actor to Movie, perhaps because coreference is difficult in these cases -- although it has other losses elsewhere too. Note that only 56% of subject-object pairs in IE match the triples in the original KB, so losses are expected. Doc loses out to KB particularly on Tag to Movie, Movie to Tags, Movie to Writer and Movie to Actors. Tag questions are hard because they can reference more or less any word in the entire Wikipedia document; see <a href="#table-1" class="cite-link">Table 1</a>. Movie to Writer/Actor are hard because there is likely only one or a few references to the answer across all documents, whereas for Writer/Actor to Movie there are more possible answers to find.</p>
+                </div>
+
+                <!-- 表 4 -->
+                <div class="academic-table-wrap" id="table-4">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 4：键值记忆网络（KV-MemNN）在 WikiMovies 测试集上采用不同知识表示的细分评测结果（% hits@1）。</strong></span>
+                        <span class="caption-en"><strong>Table 4:</strong> Breakdown of test results (% hits@1) on WikiMovies for Key-Value Memory Networks using different knowledge representations.</span>
+                    </div>
+                    <table class="academic-table">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <span class="th-zh">问题类型</span>
+                                    <span class="th-en">Question Type</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">知识库 (KB)</span>
+                                    <span class="th-en">KB</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">信息抽取 (IE)</span>
+                                    <span class="th-en">IE</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">直接阅读文档 (Doc)</span>
+                                    <span class="th-en">Doc</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>编剧到电影 / Writer to Movie</td>
+                                <td>97</td>
+                                <td>72</td>
+                                <td>91</td>
+                            </tr>
+                            <tr>
+                                <td>标签到电影 / Tag to Movie</td>
+                                <td>85</td>
+                                <td>35</td>
+                                <td>49</td>
+                            </tr>
+                            <tr>
+                                <td>电影到年份 / Movie to Year</td>
+                                <td>95</td>
+                                <td>75</td>
+                                <td>89</td>
+                            </tr>
+                            <tr>
+                                <td>电影到编剧 / Movie to Writer</td>
+                                <td>95</td>
+                                <td>61</td>
+                                <td>64</td>
+                            </tr>
+                            <tr>
+                                <td>电影到标签 / Movie to Tags</td>
+                                <td>94</td>
+                                <td>47</td>
+                                <td>48</td>
+                            </tr>
+                            <tr>
+                                <td>电影到语言 / Movie to Language</td>
+                                <td>96</td>
+                                <td>62</td>
+                                <td>84</td>
+                            </tr>
+                            <tr>
+                                <td>电影到IMDb投票数 / Movie to IMDb Votes</td>
+                                <td>92</td>
+                                <td>92</td>
+                                <td>92</td>
+                            </tr>
+                            <tr>
+                                <td>电影到IMDb评分 / Movie to IMDb Rating</td>
+                                <td>94</td>
+                                <td>75</td>
+                                <td>92</td>
+                            </tr>
+                            <tr>
+                                <td>电影到流派 / Movie to Genre</td>
+                                <td>97</td>
+                                <td>84</td>
+                                <td>86</td>
+                            </tr>
+                            <tr>
+                                <td>电影到导演 / Movie to Director</td>
+                                <td>93</td>
+                                <td>76</td>
+                                <td>79</td>
+                            </tr>
+                            <tr>
+                                <td>电影到演员 / Movie to Actors</td>
+                                <td>91</td>
+                                <td>64</td>
+                                <td>64</td>
+                            </tr>
+                            <tr>
+                                <td>导演到电影 / Director to Movie</td>
+                                <td>90</td>
+                                <td>78</td>
+                                <td>91</td>
+                            </tr>
+                            <tr>
+                                <td>演员到电影 / Actor to Movie</td>
+                                <td>93</td>
+                                <td>66</td>
+                                <td>83</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- KB 对比合成文档分析 -->
+                <div class="subheading-title">KB 对比合成文档分析 / KB vs. Synthetic Document Analysis</div>
+                <div class="para-block">
+                    <p class="p-zh">为了进一步探究使用KB与直接阅读文档之间的差异，我们开展了一项利用KB构建合成文档的实验。对于给定的电影，我们基于KB三元组，利用简单文法构建出合成的“维基百科”文档：对于每种关系类型，我们使用一组模板短语（总计 100 个）来生成事实，例如针对条目 <code>Blade Runner release_year 1982</code> 生成“Blade Runner came out in 1982”（《银翼杀手》于 1982 年上映）。据此，我们可以对合成文档的复杂度进行参数化控制：(i) 仅使用单一模板，或使用全部模板；(ii) 是否使用连词将多个事实合并为单一句子；以及 (iii) 在句间引入共指，将电影名称替换为“it”<a href="#fn-synth" class="cite-link"><sup>4</sup></a>。该实验的目的在于找出导致模型与KB性能差距的具体因素。结果见表 5。结果表明，部分性能损失（从 KB 的 93.9% 降至单一模板句子的 82.9%）直接源于句子形式的表达，这使得主语、关系与宾语更难被提取。增加模板的多样性对性能的影响不大（80.0%）。其余的性能下降似乎大致均等地归因于连词（74.0%）与共指（76.0%）。组合了所有因素的最难合成数据集（全部模板 + 连词 + 共指）甚至比真实的维基百科文档更难处理（72.5% 对比 76.2%）。这可能是因为我们人为构造的连词与共指数量过高（出现频率分别为 50% 与 80%）。</p>
+                    <p class="p-en">To further understand the difference between using a KB versus reading documents directly, we conducted an experiment where we constructed synthetic documents using the KB. For a given movie, we use a simple grammar to construct a synthetic "Wikipedia" document based on the KB triples: for each relation type we have a set of template phrases (100 in total) used to generate the fact, e.g. "Blade Runner came out in 1982" for the entry <code>Blade Runner release_year 1982</code>. We can then parameterize the complexity of our synthetic documents: (i) using one template, or all of them; (ii) using conjunctions to combine facts into single sentences or not; and (iii) using coreference between sentences where we replace the movie name with "it"<a href="#fn-synth" class="cite-link"><sup>4</sup></a>. The purpose of this experiment is to find which aspects are responsible for the gap in performance to a KB. The results are given in <a href="#table-5" class="cite-link">Table 5</a>. They indicate that some of the loss (93.9% for KB to 82.9% for One Template Sentence) in performance is due directly to representing in sentence form, making the subject, relation and object harder to extract. Moving to a larger number of templates does not deteriorate performance much (80%). The remaining performance drop seems to be split roughly equally between conjunctions (74%) and coreference (76%). The hardest synthetic dataset combines these (All Templates + Conj. + Coref.) and is actually harder than using the real Wikipedia documents (72.5% vs. 76.2%). This is possibly because the amount of conjunctions and coreferences we make are artificially too high (50% and 80% of the time, respectively).</p>
+                </div>
+
+                <!-- 表 5 -->
+                <div class="academic-table-wrap" id="table-5">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 5：WikiMovies 上 KB 对比合成文档的测试集结果分析（% hits@1）。</strong></span>
+                        <span class="caption-en"><strong>Table 5:</strong> Analysis of test set results (% hits@1) for KB vs. Synthetic Docs on WikiMovies.</span>
+                    </div>
+                    <table class="academic-table" style="max-width: 620px;">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <span class="th-zh">知识表示方式</span>
+                                    <span class="th-en">Knowledge Representation</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">KV-MemNN 准确率</span>
+                                    <span class="th-en">KV-MemNN</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>知识库 / KB</td>
+                                <td>93.9</td>
+                            </tr>
+                            <tr>
+                                <td>单模板句子 / One Template Sentence</td>
+                                <td>82.9</td>
+                            </tr>
+                            <tr>
+                                <td>全部模板句子 / All Templates Sentences</td>
+                                <td>80.0</td>
+                            </tr>
+                            <tr>
+                                <td>单模板 + 共指消解 / One Template + Coreference</td>
+                                <td>76.0</td>
+                            </tr>
+                            <tr>
+                                <td>单模板 + 连词复合 / One Template + Conjunctions</td>
+                                <td>74.0</td>
+                            </tr>
+                            <tr>
+                                <td>全部模板 + 连词 + 共指 / All Templates + Conj. + Coref.</td>
+                                <td>72.5</td>
+                            </tr>
+                            <tr class="highlight-row">
+                                <td><strong>真实维基百科文档 / Wikipedia Documents</strong></td>
+                                <td><strong>76.2</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="footnote-block">
+                    <div id="fn-synth" class="footnote-item"><sup>4</sup> 该合成数据同样包含在 WikiMovies 基准测试中。</div>
+                </div>
+            </section>
+
+            <!-- 5.2 WikiQA -->
+            <section id="sec-5-2">
+                <h3>5.2 WikiQA / WikiQA</h3>
+
+                <div class="para-block">
+                    <p class="p-zh">WikiQA <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a> 是一个利用维基百科作为知识源进行答案句选择的现有数据集。该任务的目标是：给定一个问题，从维基百科文档中选出最能回答该问题的句子；其性能通过候选答案排序集合的平均精度均值（MAP）和平均倒数排名（MRR）来衡量。该数据集采用了预构建的信息检索步骤，因而为每个问题提供了一组固定的候选句子，模型无需对整个维基百科进行全量排序。与 WikiMovies 相比，WikiQA 的训练集规模较小（约 1000 个样本），但主题更为广泛（涵盖整个维基百科，而非仅限于电影），且问题只能通过阅读文档来回答，因此无法与使用KB的情形进行对比。然而，已有大量方法在 WikiQA 上进行了评测，因而提供了一个有价值的基准，用以检验在 WikiMovies 上得出的结论能否迁移至 WikiQA，尤其是键值记忆网络（KV-MemNN）的性能表现。</p>
+                    <p class="p-en">WikiQA <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a> is an existing dataset for answer sentence selection using Wikipedia as the knowledge source. The task is, given a question, to select the sentence coming from a Wikipedia document that best answers the question, where performance is measured using mean average precision (MAP) and mean reciprocal rank (MRR) of the ranked set of answers. The dataset uses a pre-built information retrieval step and hence provides a fixed set of candidate sentences per question, so systems do not have to consider ranking all of Wikipedia. In contrast to WikiMovies, the training set size is small ($\sim$1000 examples) while the topic is much more broad (all of Wikipedia, rather than just movies) and the questions can only be answered by reading the documents, so no comparison to the use of KBs can be performed. However, a wide range of methods have already been tried on WikiQA, thus providing a useful benchmark to test if the same results found on WikiMovies carry across to WikiQA, in particular the performance of Key-Value Memory Networks.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">由于训练集规模有限，我们遵循许多先前研究的做法 <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015</a>; <a href="#ref-santos2016" class="cite-link">Santos et al., 2016</a>; <a href="#ref-miao2015" class="cite-link">Miao et al., 2015)</a>，在训练 KV-MemNN 之前对词向量（矩阵 $A$ 与 $B$，约束为两者相同）进行了预训练。为此我们采用了监督式嵌入（Supervised Embeddings）<a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2016)</a>，在整个维基百科上进行训练，将输入视为随机抽取的句子，目标则设为其后续句子。随后，我们引入 Dropout 正则化来训练 KV-MemNN：对问题、记忆表示与答案中的词汇进行随机采样丢弃，并在开发集上选定最优 Dropout 率。最后，同样遵循其他成功方法 <a href="#ref-yin2015" class="cite-link">(Yin and Sch&uuml;tze, 2015)</a> 的做法，我们将我们的模型与问题和答案之间的词汇精确匹配特征相结合。由于候选句已被预先筛选，此处未采用键哈希（Key Hashing）。在记忆表示方面，我们采用窗口级表示（在开发集上的最优选择为 $W=7$）作为键，并将整个句子作为值，因为值需要与答案相匹配，而在此任务中答案为一个句子。此外，在该表示中，文本中的所有数字以及问题中的短语“how many”均被替换为特征“<code>_number_</code>”。KV-MemNN 的最优跳数选择同样为 $H=2$。</p>
+                    <p class="p-en">Due to the size of the training set, following many other works <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015</a>; <a href="#ref-santos2016" class="cite-link">Santos et al., 2016</a>; <a href="#ref-miao2015" class="cite-link">Miao et al., 2015)</a> we pre-trained the word vectors (matrices $A$ and $B$ which are constrained to be identical) before training KV-MemNNs. We employed Supervised Embeddings <a href="#ref-dodge2015" class="cite-link">(Dodge et al., 2016)</a> for that goal, training on all of Wikipedia while treating the input as a random sentence and the target as the subsequent sentence. We then trained KV-MemNNs with dropout regularization: we sample words from the question, memory representations and the answers, choosing the dropout rate using the development set. Finally, again following other successful methods <a href="#ref-yin2015" class="cite-link">(Yin and Sch&uuml;tze, 2015)</a>, we combine our approach with exact matching word features between question and answers. Key hashing was not used as candidates were already pre-selected. To represent the memories, we used the Window-Level representation (the best choice on the dev set was $W=7$) as the key and the whole sentence as the value, as the value should match the answer which in this case is a sentence. Additionally, in the representation all numbers in the text and the phrase "how many" in the question were replaced with the feature "<code>_number_</code>". The best choice of hops was also $H=2$ for KV-MemNNs.</p>
+                </div>
+
+                <div class="para-block">
+                    <p class="p-zh">实验结果如表 6 所示。键值记忆网络（KV-MemNN）优于众多其他方法，尽管其与 <a href="#ref-wang2016" class="cite-link">Wang et al. (2016)</a> 提出的 L.D.C. 方法的结果十分接近。而无法轻易实现“窗口到句子”配对的原始记忆网络（MemNN）表现则明显逊色，这凸显了键值记忆结构的重要性。</p>
+                    <p class="p-en">The results are given in <a href="#table-6" class="cite-link">Table 6</a>. Key-Value Memory Networks outperform a large set of other methods, although the results of the L.D.C. method of <a href="#ref-wang2016" class="cite-link">Wang et al. (2016)</a> are very similar. Memory Networks, which cannot easily pair windows to sentences, perform much worse, highlighting the importance of key-value memories.</p>
+                </div>
+
+                <!-- 表 6 -->
+                <div class="academic-table-wrap" id="table-6">
+                    <div class="table-caption">
+                        <span class="caption-zh"><strong>表 6：WikiQA 测试集评测结果对比。</strong></span>
+                        <span class="caption-en"><strong>Table 6:</strong> Test results on WikiQA.</span>
+                    </div>
+                    <table class="academic-table" style="max-width: 600px;">
+                        <thead>
+                            <tr>
+                                <th>
+                                    <span class="th-zh">方法</span>
+                                    <span class="th-en">Method</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">平均精度均值 (MAP)</span>
+                                    <span class="th-en">MAP</span>
+                                </th>
+                                <th>
+                                    <span class="th-zh">平均倒数排名 (MRR)</span>
+                                    <span class="th-en">MRR</span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>词频统计 / Word Cnt</td>
+                                <td>0.4891</td>
+                                <td>0.4924</td>
+                            </tr>
+                            <tr>
+                                <td>加权词频统计 / Wgt Word Cnt</td>
+                                <td>0.5099</td>
+                                <td>0.5132</td>
+                            </tr>
+                            <tr>
+                                <td>2-gram CNN <a href="#ref-yang2015" class="cite-link">(Yang et al., 2015)</a></td>
+                                <td>0.6520</td>
+                                <td>0.6652</td>
+                            </tr>
+                            <tr>
+                                <td>AP-CNN <a href="#ref-santos2016" class="cite-link">(Santos et al., 2016)</a></td>
+                                <td>0.6886</td>
+                                <td>0.6957</td>
+                            </tr>
+                            <tr>
+                                <td>Attentive LSTM <a href="#ref-miao2015" class="cite-link">(Miao et al., 2015)</a></td>
+                                <td>0.6886</td>
+                                <td>0.7069</td>
+                            </tr>
+                            <tr>
+                                <td>Attentive CNN <a href="#ref-yin2015" class="cite-link">(Yin and Sch&uuml;tze, 2015)</a></td>
+                                <td>0.6921</td>
+                                <td>0.7108</td>
+                            </tr>
+                            <tr>
+                                <td>L.D.C. <a href="#ref-wang2016" class="cite-link">(Wang et al., 2016)</a></td>
+                                <td>0.7058</td>
+                                <td>0.7226</td>
+                            </tr>
+                            <tr>
+                                <td>记忆网络 / Memory Network</td>
+                                <td>0.5170</td>
+                                <td>0.5236</td>
+                            </tr>
+                            <tr class="highlight-row">
+                                <td><strong>键值记忆网络 / Key-Value Memory Network</strong></td>
+                                <td><strong>0.7069</strong></td>
+                                <td><strong>0.7265</strong></td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        </section>
+
+        <!-- 6. 结论 -->
+        <section id="sec-6">
+            <h2>6. 结论 / Conclusion</h2>
+
+            <div class="para-block">
+                <p class="p-zh">我们研究了通过直接阅读文档来回答问题这一课题，并将分析重点放在此类直接方法与使用人工标注或自动构建的KB之间的差距上。我们提出了一个新模型——键值记忆网络（Key-Value Memory Networks，KV-MemNN），它有助于缩小这一差距，并在 WikiMovies 与 WikiQA 两个数据集上超越了若干其他方法。然而，性能上仍存在一定差距。WikiMovies 作为一个分析工具，有助于阐明差距产生的成因。未来的工作应尝试进一步缩小这一差距。</p>
+                <p class="p-en">We studied the problem of directly reading documents in order to answer questions, concentrating our analysis on the gap between such direct methods and using human-annotated or automatically constructed KBs. We presented a new model, Key-Value Memory Networks, which helps bridge this gap, outperforming several other methods across two datasets, WikiMovies and WikiQA. However, some gap in performance still remains. WikiMovies serves as an analysis tool to shed some light on the causes. Future work should try to close this gap further.</p>
+            </div>
+
+            <div class="para-block">
+                <p class="p-zh">键值记忆网络是一种用途广泛（versatile）的模型，可用于阅读文档或KB并回答相关问题——从而可将关于当前任务的先验知识编码到键记忆与值记忆之中。这类模型同样可应用于其他任务中的记忆存储与读取；未来的研究应尝试将其应用于其他领域，例如完整的对话场景。</p>
+                <p class="p-en">Key-Value Memory Networks are versatile models for reading documents or KBs and answering questions about them---allowing to encode prior knowledge about the task at hand in the key and value memories. These models could be applied to storing and reading memories for other tasks as well, and future work should try them in other domains, such as in a full dialog setting.</p>
+            </div>
+        </section>
+
+        <!-- 参考文献 -->
+        <section id="references">
+            <h2>参考文献 / References</h2>
+            <ol style="padding-left: 20px; font-size: 0.9rem; line-height: 1.8; color: var(--text-sub);">
+                <li id="ref-auer2007">S&ouml;ren Auer, Christian Bizer, Georgi Kobilarov, Jens Lehmann, Richard Cyganiak, and Zachary Ives. 2007. Dbpedia: A nucleus for a web of open data. In <em>ISWC</em>.</li>
+                <li id="ref-bahdanau2014">Dzmitry Bahdanau, Kyunghyun Cho, and Yoshua Bengio. 2015. Neural machine translation by jointly learning to align and translate. In <em>ICLR</em>.</li>
+                <li id="ref-banko2002">Michele Banko, Eric Brill, Susan Dumais, and Jimmy Lin. 2002. Askmsr: Question answering using the worldwide web. In <em>AAAI Spring Symposium</em>.</li>
+                <li id="ref-berant2013">Jonathan Berant, Andrew Chou, Roy Frostig, and Percy Liang. 2013. Semantic parsing on freebase from question-answer pairs. In <em>EMNLP</em>.</li>
+                <li id="ref-bollacker2008">Kurt Bollacker, Colin Evans, Partha Paritosh, Tim Sturge, and Jamie Taylor. 2008. Freebase: a collaboratively created graph database for structuring human knowledge. In <em>ACM SIGMOD</em>.</li>
+                <li id="ref-bordes2014">Antoine Bordes, Sumit Chopra, and Jason Weston. 2014. Question answering with subgraph embeddings. In <em>EMNLP</em>.</li>
+                <li id="ref-bordes2015">Antoine Bordes, Nicolas Usunier, Sumit Chopra, and Jason Weston. 2015. Large-scale simple question answering with memory networks. <em>arXiv:1506.02075</em>.</li>
+                <li id="ref-carlson2010">Andrew Carlson, Justin Betteridge, Bryan Kisiel, Burr Settles, Estevam R Hruschka Jr, and Tom M Mitchell. 2010. Toward an architecture for never-ending language learning. In <em>AAAI</em>.</li>
+                <li id="ref-collobert2011">Ronan Collobert, Jason Weston, L&eacute;on Bottou, Michael Karlen, Koray Kavukcuoglu, and Pavel Kuksa. 2011. Natural language processing (almost) from scratch. <em>J. Mach. Learn. Res.</em>, 12:2493–2537.</li>
+                <li id="ref-craven2000">Mark Craven, Dan DiPasquo, Dayne Freitag, Andrew McCallum, Tom Mitchell, Kamal Nigam, and Sean Slattery. 2000. Learning to construct knowledge bases from the world wide web. <em>Artificial intelligence</em>.</li>
+                <li id="ref-dodge2015">Jesse Dodge, Andreea Gane, Xiang Zhang, Antoine Bordes, Sumit Chopra, Alexander Miller, Arthur Szlam, and Jason Weston. 2016. Evaluating prerequisite qualities for learning end-to-end dialog systems. In <em>ICLR</em>.</li>
+                <li id="ref-fader2014">Anthony Fader, Luke Zettlemoyer, and Oren Etzioni. 2014. Open question answering over curated and extracted knowledge bases. In <em>KDD</em>.</li>
+                <li id="ref-hill2015">Felix Hill, Antoine Bordes, Sumit Chopra, and Jason Weston. 2016. The goldilocks principle: Reading children's books with explicit memory representations. In <em>ICLR</em>.</li>
+                <li id="ref-kwiatkowski2013">Tom Kwiatkowski, Eunsol Choi, Yoav Artzi, and Luke Zettlemoyer. 2013. Scaling semantic parsers with on-the-fly ontology matching. In <em>EMNLP</em>.</li>
+                <li id="ref-manning2008">Christopher D. Manning, Prabhakar Raghavan, and Hinrich Sch&uuml;tze. 2008. <em>Introduction to Information Retrieval</em>. Cambridge University Press.</li>
+                <li id="ref-manning2014">Christopher D. Manning, Mihai Surdeanu, John Bauer, Jenny Finkel, Steven J. Bethard, and David McClosky. 2014. The Stanford CoreNLP natural language processing toolkit. In <em>ACL: System Demonstrations</em>.</li>
+                <li id="ref-miao2015">Yishu Miao, Lei Yu, and Phil Blunsom. 2015. Neural variational inference for text processing. <em>arXiv:1511.06038</em>.</li>
+                <li id="ref-santos2016">C&iacute;cero Nogueira dos Santos, Ming Tan, Bing Xiang, and Bowen Zhou. 2016. Attentive pooling networks. <em>arXiv:1602.03609</em>.</li>
+                <li id="ref-sukhbaatar2015">Sainbayar Sukhbaatar, Jason Weston, Rob Fergus, et al. 2015. End-to-end memory networks. In <em>NIPS</em>.</li>
+                <li id="ref-tsai2015">Chen-Tse Tsai, Wen-tau Yih, and Christopher Burges. 2015. Web-based question answering: Revisiting askmsr. Microsoft Research Technical Report.</li>
+                <li id="ref-voorhees1999">Ellen M Voorhees et al. 1999. The trec-8 question answering track report. In <em>TREC</em>.</li>
+                <li id="ref-voorhees2000">Ellen M Voorhees and Dawn M Tice. 2000. Building a question answering test collection. In <em>SIGIR</em>.</li>
+                <li id="ref-wang2007">Mengqiu Wang, Noah A Smith, and Teruko Mitamura. 2007. What is the jeopardy model? a quasi-synchronous grammar for qa. In <em>EMNLP-CoNLL</em>.</li>
+                <li id="ref-wang2016">Zhiguo Wang, Haitao Mi, and Abraham Ittycheriah. 2016. Sentence similarity learning by lexical decomposition and composition. <em>arXiv:1602.07019</em>.</li>
+                <li id="ref-weston2014">Jason Weston, Sumit Chopra, and Antoine Bordes. 2015. Memory networks. In <em>ICLR</em>.</li>
+                <li id="ref-weston2015">Jason Weston, Antoine Bordes, Sumit Chopra, and Tomas Mikolov. 2016. Towards ai-complete question answering: a set of prerequisite toy tasks. In <em>ICLR</em>.</li>
+                <li id="ref-yang2015">Yi Yang, Wen-tau Yih, and Christopher Meek. 2015. WikiQA: A challenge dataset for open-domain question answering. In <em>EMNLP</em>.</li>
+                <li id="ref-yih2015">Wen-tau Yih, Ming-Wei Chang, Xiaodong He, and Jianfeng Gao. 2015. Semantic parsing via staged query graph generation: Question answering with knowledge base. In <em>ACL</em>.</li>
+                <li id="ref-yin2015">Wenpeng Yin and Hinrich Sch&uuml;tze. 2015. Convolutional neural network for paraphrase identification. In <em>NAACL-HLT</em>.</li>
+            </ol>
+        </section>
+    </main>
+
+    <!-- 交互控制 JS -->
+    <script>
+        // 顶部进度条
+        const readingProgress = document.querySelector('.reading-progress');
+        function updateReadingProgress() {
+            const doc = document.documentElement;
+            const max = doc.scrollHeight - doc.clientHeight;
+            readingProgress.style.transform = 'scaleX(' + (max > 0 ? window.scrollY / max : 0) + ')';
+        }
+        window.addEventListener('scroll', updateReadingProgress, { passive: true });
+        window.addEventListener('resize', updateReadingProgress);
+        updateReadingProgress();
+
+        // 目录滚动高亮
+        const tocLinks = Array.from(document.querySelectorAll('.toc-list a'));
+        const spy = new IntersectionObserver((entries) => {
+            entries.forEach((entry) => {
+                if (!entry.isIntersecting) return;
+                tocLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + entry.target.id));
+            });
+        }, { rootMargin: '-20% 0px -70% 0px' });
+        document.querySelectorAll('section[id]').forEach((sec) => spy.observe(sec));
+
+        // 深色模式
+        if (localStorage.getItem('reader-theme') === 'dark') document.body.classList.add('dark');
+        function toggleTheme() {
+            document.body.classList.toggle('dark');
+            localStorage.setItem('reader-theme', document.body.classList.contains('dark') ? 'dark' : 'light');
+        }
+
+        // 字号缩放
+        const FONT_BASE = 1.05;
+        let fontScale = parseFloat(localStorage.getItem('reader-font') || '1');
+        function applyFont() {
+            document.body.style.fontSize = (FONT_BASE * fontScale).toFixed(2) + 'rem';
+            const v = document.getElementById('fs-value');
+            if (v) v.textContent = Math.round(fontScale * 100) + '%';
+        }
+        function adjustFontSize(delta) {
+            fontScale = Math.min(1.25, Math.max(0.85, +(fontScale + delta).toFixed(2)));
+            applyFont();
+            localStorage.setItem('reader-font', String(fontScale));
+        }
+        applyFont();
+
+        // 语言切换 (zh | en | both)
+        function setMode(mode, btnElement) {
+            document.body.classList.remove('mode-zh', 'mode-en', 'mode-both');
+            document.body.classList.add('mode-' + mode);
+            if (btnElement) {
+                document.querySelectorAll('.lang-btn').forEach(btn => btn.classList.remove('active'));
+                btnElement.classList.add('active');
+            }
+        }
+    </script>
+</body>
+</html>

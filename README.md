@@ -31,3 +31,17 @@
   * 🌐 [查看 arXiv 官方 HTML 版本](https://arxiv.org/html/2512.24880v2)
   * 📝 [查看 arXiv 论文详情页 (Abstract)](https://arxiv.org/abs/2512.24880)
   * 📦 [下载 arXiv LaTeX 源码包 (TeX Source)](https://arxiv.org/src/2512.24880)
+
+
+---
+
+### 3. 键值记忆网络：用于直接阅读文档 (EMNLP 2016)
+* **English Title:** Key-Value Memory Networks for Directly Reading Documents
+* **Authors:** Alexander H. Miller*, Adam Fisch*, Jesse Dodge, Amir-Hossein Karimi, Antoine Bordes, Jason Weston
+* **Affiliations:** Facebook AI Research (FAIR) | Carnegie Mellon University (CMU)
+* **📖 快捷阅读与资源入口：**
+  * 🌐 **[点击查看双语网页 (Live Website)](https://dddmuc.github.io/Bilingual-papers-i-read/Key-Value%20Memory%20Networks%20for%20Directly%20Reading%20Documents/)** 👈 
+  * 📄 [查看中文排版 PDF](https://dddmuc.github.io/Bilingual-papers-i-read/Key-Value%20Memory%20Networks%20for%20Directly%20Reading%20Documents/%E9%94%AE%E5%80%BC%E8%AE%B0%E5%BF%86%E7%BD%91%E7%BB%9C%EF%BC%9A%E7%94%A8%E4%BA%8E%E7%9B%B4%E6%8E%A5%E9%98%85%E8%AF%BB%E6%96%87%E6%A1%A3.pdf)
+  * 📄 [查看英文原版 arXiv PDF](https://arxiv.org/pdf/1606.03126)
+  * 📝 [查看 arXiv 论文详情页 (Abstract)](https://arxiv.org/abs/1606.03126)
+  * 📦 [下载 arXiv LaTeX 源码包 (TeX Source)](https://arxiv.org/src/1606.03126)
